@@ -156,7 +156,7 @@ See [Language Settings and Detection](/docs/language-detection) for supported co
 label:research
 ```
 
-Finds documents with a matching label.
+Finds documents with a matching label. In the web app, select a label on a result to add it to your current search. Select it again to remove the filter.
 
 ```textplain
 metadata.source:linkding

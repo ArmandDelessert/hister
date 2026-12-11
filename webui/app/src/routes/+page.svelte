@@ -68,7 +68,6 @@
   import { animate } from 'animejs';
   import { Input } from '@nogon/components/ui/input';
   import { Button } from '@nogon/components/ui/button';
-  import { Badge } from '@nogon/components/ui/badge';
   import { Separator } from '@nogon/components/ui/separator';
   import * as Dialog from '@nogon/components/ui/dialog';
   import * as Card from '@nogon/components/ui/card';
@@ -594,11 +593,19 @@
 
   const filterFields = $derived([
     ...new Set([
+      'label',
       ...config.search.facets.map((facet) => facet.queryField),
       ...config.search.fields.filter((field) => field.kind === 'time').map((field) => field.name),
     ]),
   ]);
   const activeQueryFilters = $derived(queryFilters(query, filterFields, config.search));
+  const activeLabels = $derived(
+    new Set(
+      activeQueryFilters
+        .filter((filter) => filter.field === 'label' && !filter.negated)
+        .map((filter) => filter.value),
+    ),
+  );
   const activeFilterChips = $derived(
     activeQueryFilters.map((filter) => {
       const facet = config.search.facets.find((facet) => facet.queryField === filter.field);
@@ -2535,16 +2542,24 @@
                           {/if}
                         </div>
                         {#if state.displayLabel}
+                          {@const label = state.displayLabel}
                           <div
                             class="result-secondary-meta flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
                           >
-                            <Badge
-                              variant="secondary"
-                              class="result-label bg-muted-surface/60 text-text-brand-secondary min-h-4 max-w-full border-0 px-1.5 py-0"
-                              title={state.displayLabel}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              class="result-label bg-muted-surface/60 text-text-brand-secondary hover:text-nogon-indigo aria-pressed:bg-nogon-indigo/15 aria-pressed:text-nogon-indigo h-auto min-h-6 max-w-full cursor-pointer justify-start gap-1 px-1.5 py-0 text-start text-xs hover:underline"
+                              aria-label={`Filter by label ${label}`}
+                              aria-pressed={activeLabels.has(label)}
+                              title={`Filter by label ${label}`}
+                              onclick={() => toggleQueryToken('label', label)}
+                              onkeydown={(event) => {
+                                if (event.key !== 'Escape') event.stopPropagation();
+                              }}
                             >
-                              <Tag class="mr-0.5 size-2.5 shrink-0" />{state.displayLabel}
-                            </Badge>
+                              <Tag class="size-3 shrink-0" /><span class="min-w-0">{label}</span>
+                            </Button>
                           </div>
                         {/if}
                       </div>

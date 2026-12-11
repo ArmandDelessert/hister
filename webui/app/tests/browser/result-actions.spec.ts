@@ -880,6 +880,69 @@ test('result actions use a bottom sheet on phones and a dropdown on desktop', as
   }
 });
 
+for (const example of [
+  {
+    label: 'research',
+    query: 'article domain:example.com',
+    filtered: 'article domain:example.com label:research',
+  },
+  {
+    label: 'Field "A|B" \\ notes',
+    query: 'night OR day sort:date',
+    filtered: '(night OR day) label:"Field \\"A|B\\" \\\\ notes" sort:date',
+  },
+]) {
+  test('result labels filter the current search for ' + example.label, async ({ page }) => {
+    const search = emptySearchCapabilities();
+    search.fields = [{ name: 'label', label: 'Label', kind: 'text', description: '' }];
+    search.sort = {
+      field: 'sort',
+      label: 'Sort',
+      description: '',
+      options: [{ value: 'date', label: 'Newest', visible: true }],
+    };
+    await mockAPI(page, {
+      canWrite: false,
+      config: { public: true, search, hotkeys: { enter: 'open_result' } },
+    });
+    const labeled = { id: 'one', title: 'Notebook', url: original, label: example.label };
+    const other = { id: 'two', title: 'Other page', url: original + '/other' };
+    await page.routeWebSocket('**/search', (socket) => {
+      socket.onMessage((message) => {
+        const documents =
+          JSON.parse(String(message)).text === example.filtered ? [labeled] : [labeled, other];
+        socket.send(JSON.stringify({ documents, total: documents.length }));
+      });
+    });
+
+    await page.goto('/?q=' + encodeURIComponent(example.query));
+    const rows = page.locator('[data-result]');
+    await expect(rows).toHaveCount(2);
+    const label = rows.getByRole('button', {
+      name: 'Filter by label ' + example.label,
+      exact: true,
+    });
+    await expect(label).toHaveAttribute('aria-pressed', 'false');
+    await label.press('Enter');
+    await expect(page.getByRole('searchbox')).toHaveValue(example.filtered);
+    await expect(rows).toHaveCount(1);
+    await expect(label).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL((url) => url.searchParams.get('q') === example.filtered);
+    const chip = page.getByRole('button', {
+      name: 'Remove Label: ' + example.label + ' filter',
+      exact: true,
+    });
+    await expect(chip).toBeVisible();
+    if (example.label === 'research') await label.click();
+    else await chip.click();
+    await expect(rows).toHaveCount(2);
+    await expect(label).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByRole('searchbox')).toHaveValue(
+      example.label === 'research' ? example.query : '(night OR day) sort:date',
+    );
+  });
+}
+
 test('the mobile label editor preserves input after failure and updates the result after saving', async ({
   page,
   isMobile,
@@ -911,7 +974,8 @@ test('the mobile label editor preserves input after failure and updates the resu
   await expect(editor.getByRole('status')).toHaveText('Label saved.');
   await editor.getByRole('button', { name: 'Back to actions' }).click();
   await page.getByRole('button', { name: 'Close result actions' }).click();
-  await expect(page.locator('[data-result]').getByText('research', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Filter by label research' }).click();
+  await expect(page.getByRole('searchbox')).toHaveValue('article label:research');
   expect(bodies).toEqual(Array(3).fill({ url: original, label: 'research' }));
 });
 

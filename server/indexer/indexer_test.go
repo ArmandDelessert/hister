@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -1484,5 +1485,130 @@ func priorityBenchmarkIndexer(b *testing.B, count int) *Indexer {
 		b.Fatal(err)
 	}
 	b.Cleanup(idx.Close)
+	return idx
+}
+
+// benchmarkFieldAlias changes only the stored fields on Nogon's search request.
+type benchmarkFieldAlias struct {
+	bleve.IndexAlias
+	fields []string
+}
+
+func (a benchmarkFieldAlias) Search(req *bleve.SearchRequest) (*bleve.SearchResult, error) {
+	req.Fields = a.fields
+	return a.IndexAlias.Search(req)
+}
+
+func BenchmarkSearchStoredFields(b *testing.B) {
+	const documents = 256
+	for _, bodyKiB := range []int{2, 8, 64} {
+		b.Run(fmt.Sprintf("body=%dKiB", bodyKiB), func(b *testing.B) {
+			idx := storedFieldsBenchmarkIndexer(b, documents, bodyKiB*1024)
+			alias := idx.idx
+			// Precompute the field list so the measured difference is the cost of
+			// returning text. Metadata names can differ between indexes.
+			var fields []string
+			for _, index := range idx.indexes() {
+				names, err := index.Fields()
+				if err != nil {
+					b.Fatal(err)
+				}
+				fields = append(fields, names...)
+			}
+			slices.Sort(fields)
+			fields = slices.DeleteFunc(slices.Compact(fields), func(name string) bool { return name == "text" })
+			for _, highlight := range []string{"HTML", ""} {
+				q := Query{Text: "text:needle", Highlight: highlight, Limit: 100}
+				q.ScopeToUser(0)
+				search := func() (*Results, error) {
+					firstPage := q
+					return idx.Search(&firstPage)
+				}
+				idx.idx = alias
+				want, err := search()
+				if err != nil {
+					b.Fatal(err)
+				}
+				if want.Total != documents || len(want.Documents) != q.Limit || want.PageKey == "" {
+					b.Fatalf("unexpected result page: total=%d documents=%d cursor=%q", want.Total, len(want.Documents), want.PageKey)
+				}
+				for _, d := range want.Documents {
+					if d.Metadata["source"] != "notebook" || (highlight == "HTML" && !strings.Contains(d.Text, "<mark>needle</mark>")) {
+						b.Fatalf("missing metadata or snippet for %s", d.URL)
+					}
+				}
+				for _, tc := range []struct {
+					name   string
+					fields []string
+				}{{"all", allFields}, {"withoutText", fields}} {
+					b.Run(fmt.Sprintf("snippets=%t/%s", highlight != "", tc.name), func(b *testing.B) {
+						idx.idx = benchmarkFieldAlias{IndexAlias: alias, fields: tc.fields}
+						got, err := search()
+						if err != nil {
+							b.Fatal(err)
+						}
+						if !reflect.DeepEqual(got, want) {
+							b.Fatal("returned documents, snippets, metadata or pagination differ from ordinary search")
+						}
+						b.ReportAllocs()
+						for b.Loop() {
+							if _, err := search(); err != nil {
+								b.Fatal(err)
+							}
+						}
+					})
+				}
+			}
+		})
+	}
+}
+
+func storedFieldsBenchmarkIndexer(b *testing.B, documents, bodyBytes int) *Indexer {
+	b.Helper()
+	dir := b.TempDir()
+	writer, err := initializeIndexer(dir, indexOptions{}, "")
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(writer.Close)
+	const paragraph = "An archive of field notes describes mineral samples collected in the mountains. "
+	body := strings.Repeat(paragraph, bodyBytes/len(paragraph)+1)[:bodyBytes]
+	const marker = " needle "
+	body = body[:bodyBytes/2] + marker + body[bodyBytes/2+len(marker):]
+	for shard, language := range []string{"", "en"} {
+		index := writer.getOrCreate(language)
+		batch := index.NewBatch()
+		for n := shard; n < documents; n += 2 {
+			d := &document.Document{
+				URL:      fmt.Sprintf("https://example.org/notes/%03d", n),
+				Domain:   "example.org",
+				Title:    fmt.Sprintf("Field notes %d", n),
+				Text:     body,
+				Updated:  int64(n + 1),
+				Language: language,
+				Label:    "archive",
+				Metadata: map[string]any{"source": "notebook"},
+			}
+			if language == "en" {
+				d.Metadata["edition"] = "English"
+			}
+			if err := batch.Index(d.ID(), d); err != nil {
+				b.Fatal(err)
+			}
+		}
+		if err := index.Batch(batch); err != nil {
+			b.Fatal(err)
+		}
+	}
+	writer.Close()
+	idx, err := initializeIndexer(dir, indexOptions{}, "")
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(idx.Close)
+	idx.snippetStyles, err = snippetStyles(300)
+	if err != nil {
+		b.Fatal(err)
+	}
 	return idx
 }

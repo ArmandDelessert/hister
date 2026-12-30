@@ -33,6 +33,11 @@ for (const scope of ['personal', 'instance'] as const) {
       await expect(
         menu.getByRole('menuitem', { name: /^(Instance settings|Dashboard)$/ }),
       ).toHaveText(['Instance settings', 'Dashboard']);
+      await expect(menu.getByRole('menuitem', { name: /^(API|About|Help)$/ })).toHaveText([
+        'API',
+        'About',
+        'Help',
+      ]);
     }
     await menu.getByRole('menuitem', { name: 'Dashboard', exact: true }).click();
     await expect(page).toHaveURL(/\/dashboard$/);

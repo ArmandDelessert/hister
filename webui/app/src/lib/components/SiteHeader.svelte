@@ -20,10 +20,10 @@
   const addMenuItem = { label: 'Add', href: 'add', color: 'var(--nogon-coral)' };
 
   const secondaryItems = [
-    { label: 'Help', href: 'help', color: 'var(--nogon-indigo)' },
     { label: 'Extractors', href: 'extractors', color: 'var(--nogon-cyan)' },
-    { label: 'About', href: 'about', color: 'var(--nogon-teal)' },
     { label: 'API', href: 'api-docs', color: 'var(--nogon-coral)' },
+    { label: 'About', href: 'about', color: 'var(--nogon-teal)' },
+    { label: 'Help', href: 'help', color: 'var(--nogon-indigo)' },
     {
       label: 'GitHub',
       href: 'https://github.com/asciimoo/nogon/',

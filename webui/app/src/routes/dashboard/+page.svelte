@@ -14,6 +14,8 @@
   let dashboard = $state<Dashboard | null>(null);
   let failed = $state(false);
   let retry = $state(0);
+  const rankingPreviewSize = 5;
+  let expandedRankings = $state({ domains: false, languages: false });
 
   $effect(() => {
     const configReady = identity !== null;
@@ -21,6 +23,7 @@
     const request = new AbortController();
     dashboard = null;
     failed = false;
+    expandedRankings = { domains: false, languages: false };
 
     async function load() {
       try {
@@ -46,10 +49,33 @@
 
 <svelte:head><title>Nogon | Dashboard</title></svelte:head>
 
-{#snippet ranking(items: { label: string; count: number }[], empty: string, color: string)}
+{#snippet rankingToggle(name: keyof typeof expandedRankings, count: number)}
+  {#if count > rankingPreviewSize}
+    {const expanded = $derived(expandedRankings[name])}
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-controls={`dashboard-${name}-list`}
+      aria-expanded={expanded}
+      onclick={() => (expandedRankings[name] = !expanded)}
+    >
+      {expanded ? 'Show fewer' : 'Show all'}<span class="sr-only"> {name}</span>
+    </Button>
+  {/if}
+{/snippet}
+
+{#snippet ranking(
+  items: { label: string; count: number }[],
+  empty: string,
+  color: string,
+  name?: keyof typeof expandedRankings,
+)}
   {#if items.length}
-    <ol class="mt-4 space-y-3" role="list">
-      {#each items as item (item.label)}
+    {const visibleItems = $derived(
+      name && !expandedRankings[name] ? items.slice(0, rankingPreviewSize) : items,
+    )}
+    <ol id={name ? `dashboard-${name}-list` : undefined} class="mt-4 space-y-3" role="list">
+      {#each visibleItems as item (item.label)}
         <li>
           <div class="flex items-baseline justify-between gap-4 text-sm">
             <span class="min-w-0 font-medium break-words">{item.label}</span>
@@ -120,47 +146,56 @@
         {/if}
       </dl>
 
-      <div class="grid gap-4 md:grid-cols-2">
-        <section class={panel} aria-labelledby="dashboard-domains">
-          <PageHeader tag="h2" size="sm" color="nogon-indigo" class="mb-1">
-            <span id="dashboard-domains">Top domains</span>
+      <section class="{panel} mb-4" aria-labelledby="dashboard-history">
+        <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <PageHeader tag="h2" size="sm" color="nogon-indigo">
+            <span id="dashboard-history">Search history</span>
           </PageHeader>
+          <a class="flex items-center gap-1 text-sm font-semibold" href={resolve('/history')}>
+            {dashboard.scope === 'instance' && config?.authMode === 'user'
+              ? 'My history'
+              : 'View history'}
+            <ArrowRight class="size-4" aria-hidden="true" />
+          </a>
+        </div>
+        <dl class="mt-4 grid grid-cols-3 gap-3">
+          {#each [['History entries', dashboard.history.entry_count], ['Unique pages', dashboard.history.page_count], ['Pinned entries', dashboard.history.pinned_count]] as const as [label, count] (label)}
+            <div class="flex min-w-0 flex-col justify-between gap-1">
+              <dt class={metricLabel}>{label}</dt>
+              <dd class="font-outfit text-xl font-bold tabular-nums">{numbers.format(count)}</dd>
+            </div>
+          {/each}
+        </dl>
+      </section>
+
+      <div class="grid items-start gap-4 md:grid-cols-2">
+        <section class={panel} aria-labelledby="dashboard-domains">
+          <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <PageHeader tag="h2" size="sm" color="nogon-indigo">
+              <span id="dashboard-domains">Top domains</span>
+            </PageHeader>
+            {@render rankingToggle('domains', dashboard.top_domains.length)}
+          </div>
           {@render ranking(
             dashboard.top_domains.map(({ term, count }) => ({ label: term, count })),
             'No indexed domains yet.',
             'nogon-indigo',
+            'domains',
           )}
         </section>
         <section class={panel} aria-labelledby="dashboard-languages">
-          <PageHeader tag="h2" size="sm" color="nogon-teal" class="mb-1">
-            <span id="dashboard-languages">Top languages</span>
-          </PageHeader>
+          <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <PageHeader tag="h2" size="sm" color="nogon-teal">
+              <span id="dashboard-languages">Top languages</span>
+            </PageHeader>
+            {@render rankingToggle('languages', dashboard.top_languages.length)}
+          </div>
           {@render ranking(
             dashboard.top_languages.map(({ term, count }) => ({ label: term, count })),
             'No indexed languages yet.',
             'nogon-teal',
+            'languages',
           )}
-        </section>
-        <section class={panel} aria-labelledby="dashboard-history">
-          <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <PageHeader tag="h2" size="sm" color="nogon-indigo">
-              <span id="dashboard-history">Search history</span>
-            </PageHeader>
-            <a class="flex items-center gap-1 text-sm font-semibold" href={resolve('/history')}>
-              {dashboard.scope === 'instance' && config?.authMode === 'user'
-                ? 'My history'
-                : 'View history'}
-              <ArrowRight class="size-4" aria-hidden="true" />
-            </a>
-          </div>
-          <dl class="mt-4 space-y-3">
-            {#each [['History entries', dashboard.history.entry_count], ['Unique pages', dashboard.history.page_count], ['Pinned entries', dashboard.history.pinned_count]] as const as [label, count] (label)}
-              <div class="flex items-baseline justify-between gap-4">
-                <dt class={metricLabel}>{label}</dt>
-                <dd class="font-outfit text-xl font-bold tabular-nums">{numbers.format(count)}</dd>
-              </div>
-            {/each}
-          </dl>
         </section>
         {#if dashboard.user_count !== undefined}
           <section class={panel} aria-labelledby="dashboard-users">

@@ -43,7 +43,10 @@ for (const scope of ['personal', 'instance'] as const) {
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
     await expect(page.getByText('example.com', { exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Search history' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: /^(Search history|Top domains|Top languages)$/ }),
+    ).toHaveText(['Search history', 'Top domains', 'Top languages']);
+    await expect(page.getByRole('button', { name: 'Show all domains' })).toHaveCount(0);
 
     if (scope === 'instance') {
       await expect(page.getByRole('heading', { name: 'Largest user indexes' })).toBeVisible();
@@ -54,3 +57,49 @@ for (const scope of ['personal', 'instance'] as const) {
     }
   });
 }
+
+test('previews five domains and languages with independent controls to show more', async ({
+  page,
+}) => {
+  await mockAPI(page, { config: { authMode: 'user', userId: 1, canConfigure: false } });
+  await page.route('**/api/dashboard', (route) =>
+    route.fulfill({
+      json: {
+        scope: 'personal',
+        doc_count: 21,
+        file_count: 0,
+        top_domains: ['a', 'b', 'c', 'd', 'e', 'f'].map((name, i) => ({
+          term: `${name}.example`,
+          count: 6 - i,
+        })),
+        top_languages: ['en', 'de', 'fr', 'es', 'it', 'hu'].map((term, i) => ({
+          term,
+          count: 6 - i,
+        })),
+        history: { entry_count: 0, page_count: 0, pinned_count: 0 },
+      },
+    }),
+  );
+
+  await page.goto('/dashboard');
+  const domains = page.getByRole('region', { name: 'Top domains' });
+  const languages = page.getByRole('region', { name: 'Top languages' });
+  const domainEntries = domains.getByRole('listitem');
+  const languageEntries = languages.getByRole('listitem');
+  await expect(domainEntries).toHaveCount(5);
+  await expect(languageEntries).toHaveCount(5);
+
+  const showDomains = domains.getByRole('button', { name: 'Show all domains' });
+  await expect(showDomains).toHaveAttribute('aria-expanded', 'false');
+  await showDomains.click();
+  const hideDomains = domains.getByRole('button', { name: 'Show fewer domains' });
+  await expect(hideDomains).toHaveAttribute('aria-expanded', 'true');
+  await expect(domainEntries).toHaveCount(6);
+  await expect(languageEntries).toHaveCount(5);
+
+  await languages.getByRole('button', { name: 'Show all languages' }).click();
+  await expect(languageEntries).toHaveCount(6);
+  await hideDomains.click();
+  await expect(domainEntries).toHaveCount(5);
+  await expect(languageEntries).toHaveCount(6);
+});

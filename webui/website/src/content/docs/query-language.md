@@ -186,6 +186,8 @@ language:en
 
 Finds documents labeled as English, including regional tags such as `en-US` and `en-GB`, whether detected or manually assigned. Use `language:en-US` to narrow the filter to that tag and any more specific variants. Filters normalize aliases: `language:no` and `language:nb` both match Norwegian Bokmal, including historical `no` labels. Patterns such as `language:en-*`, negation, and grouped alternatives also work.
 
+Use `language_exact:en` to match only the stored tag `en`. Exact tags are case sensitive. Search links from the dashboard use this filter to match a single language row.
+
 See [Language Settings and Detection](/docs/language-detection) for supported codes, accuracy options, stop words, and how language analysis affects matching.
 
 ```textplain

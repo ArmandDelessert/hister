@@ -88,6 +88,7 @@
       query: 'language:en-US',
       description: 'Filter by a regional language tag, ignoring letter case.',
     },
+    { query: 'language_exact:en', description: 'Match the stored language tag en exactly.' },
     { query: 'language:nb', description: 'Find Norwegian Bokmal, including historical no labels.' },
     { query: 'label:research', description: 'Find documents with a matching label.' },
     { query: 'has:label', description: 'Find documents with a nonempty label.' },

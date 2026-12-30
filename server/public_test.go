@@ -1042,6 +1042,59 @@ func TestDashboardScopesIndexAndHistory(t *testing.T) {
 	})
 }
 
+func TestDashboardSearchFiltersRespectDocumentOwnership(t *testing.T) {
+	_, handler, idx, admin := newUserDeletionTestServer(t)
+	alice := testutil.CreateUser(t, "alice")
+	for _, d := range []document.Document{
+		{URL: "https://example.com/alice", Domain: "example.com", Language: "en", UserID: alice.ID},
+		{URL: "https://example.com/regional", Domain: "example.com", Language: "en-US", UserID: alice.ID},
+		{URL: "https://example.com/shared", Domain: "example.com", Language: "en"},
+		{URL: "https://example.com/admin", Domain: "example.com", Language: "en", UserID: admin.ID},
+		{URL: "remote-file://laptop/alice.txt", Type: document.RemoteFile, UserID: alice.ID},
+		{URL: "remote-file://laptop/shared.txt", Type: document.RemoteFile},
+	} {
+		d.Title, d.Text, d.Processed = d.URL, "Dashboard search fixture", true
+		if err := idx.Add(&d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		caller *model.User
+		filter string
+		owner  uint
+		want   []string
+	}{
+		{alice, "type:file", alice.ID, []string{"remote-file://laptop/alice.txt"}},
+		{alice, "domain:example.com", alice.ID, []string{"https://example.com/alice", "https://example.com/regional"}},
+		{alice, "language_exact:en", alice.ID, []string{"https://example.com/alice"}},
+		{alice, "language_exact:en", admin.ID, nil},
+		{admin, "type:file", 0, []string{"remote-file://laptop/shared.txt"}},
+		{admin, "domain:example.com", 0, []string{"https://example.com/admin", "https://example.com/shared"}},
+		{admin, "language_exact:en", 0, []string{"https://example.com/admin", "https://example.com/shared"}},
+	} {
+		t.Run(fmt.Sprintf("%s %s owner %d", tc.caller.Username, tc.filter, tc.owner), func(t *testing.T) {
+			query := tc.filter
+			if tc.owner != 0 {
+				query = fmt.Sprintf("%s user_id:%d", query, tc.owner)
+			}
+			response := testutil.ServeHTTP(t, handler, http.MethodGet, "/search?format=json&q="+url.QueryEscape(query), nil,
+				map[string]string{"Authorization": "Bearer " + tc.caller.Token})
+			var results indexer.Results
+			if err := json.Unmarshal(response.Body.Bytes(), &results); response.Code != http.StatusOK || err != nil {
+				t.Fatalf("search response: %d %s (%v)", response.Code, response.Body, err)
+			}
+			var got []string
+			for _, d := range results.Documents {
+				got = append(got, d.URL)
+			}
+			slices.Sort(got)
+			if results.Total != uint64(len(tc.want)) || !slices.Equal(got, tc.want) {
+				t.Errorf("search returned %d results %v, want %v", results.Total, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPublicModeEnablesHistoryForAuthenticatedCallers(t *testing.T) {
 	_, handler := newPublicTokenTestServer(t)
 	anonymousRec := testutil.ServeHTTP(t, handler, http.MethodPost, "/api/history", strings.NewReader(`{"query":"q","url":"https://example.com","title":"Example"}`), map[string]string{

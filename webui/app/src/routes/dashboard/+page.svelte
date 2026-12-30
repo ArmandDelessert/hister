@@ -4,6 +4,7 @@
   import { Button } from '@nogon/components/ui/button';
   import { ArrowRight, Files, Layers3, UsersRound } from '@lucide/svelte';
   import { fetchConfig, fetchDashboard, type Dashboard } from '#lib/api.js';
+  import { literalQueryValue } from '#lib/query-filters.js';
   import { publicConfig } from '#lib/stores.js';
 
   const numbers = new Intl.NumberFormat();
@@ -16,6 +17,9 @@
   let retry = $state(0);
   const rankingPreviewSize = 5;
   let expandedRankings = $state({ domains: false, languages: false });
+  const instanceWithUserAccounts = $derived(
+    dashboard?.scope === 'instance' && config?.authMode === 'user',
+  );
 
   $effect(() => {
     const configReady = identity !== null;
@@ -45,9 +49,34 @@
   const panel = 'border-brutal-border bg-card-surface min-w-0 border-2 p-4 sm:p-5';
   const metricLabel = 'font-space text-text-brand-secondary text-sm font-semibold';
   const metricValue = 'font-outfit text-text-brand text-3xl font-bold tabular-nums sm:text-4xl';
+
+  function searchHref(filter: string): string | undefined {
+    let query = filter;
+    if (dashboard?.scope === 'personal') {
+      if (!config?.userId) return;
+      query += ` user_id:${config.userId}`;
+    }
+    const params = new URLSearchParams({ q: query });
+    return `${resolve('/')}?${params}`;
+  }
 </script>
 
 <svelte:head><title>Nogon | Dashboard</title></svelte:head>
+
+{#snippet searchLink(label: string, filter: string)}
+  {const href = $derived(searchHref(filter))}
+  {#if href}
+    <a
+      class="underline underline-offset-2"
+      {href}
+      aria-describedby={instanceWithUserAccounts ? 'dashboard-search-scope' : undefined}
+    >
+      {label}
+    </a>
+  {:else}
+    {label}
+  {/if}
+{/snippet}
 
 {#snippet rankingToggle(name: keyof typeof expandedRankings, count: number)}
   {#if count > rankingPreviewSize}
@@ -78,7 +107,16 @@
       {#each visibleItems as item (item.label)}
         <li>
           <div class="flex items-baseline justify-between gap-4 text-sm">
-            <span class="min-w-0 font-medium break-words">{item.label}</span>
+            <span class="min-w-0 font-medium break-words">
+              {#if name}
+                {@render searchLink(
+                  item.label,
+                  `${name === 'domains' ? 'domain' : 'language_exact'}:${literalQueryValue(item.label)}`,
+                )}
+              {:else}
+                {item.label}
+              {/if}
+            </span>
             <span class="shrink-0 font-semibold tabular-nums">{numbers.format(item.count)}</span>
           </div>
           <div class="bg-border-brand-muted mt-1.5 h-1" aria-hidden="true">
@@ -104,6 +142,11 @@
         <p class="text-text-brand-secondary mt-2 text-sm">
           {dashboard.scope === 'instance' ? 'Entire instance' : 'Your account'}
         </p>
+        {#if instanceWithUserAccounts}
+          <p id="dashboard-search-scope" class="text-text-brand-secondary mt-1 text-sm">
+            Search links show your documents and shared documents.
+          </p>
+        {/if}
       {/if}
     </div>
 
@@ -131,7 +174,7 @@
         <div class={panel}>
           <dt class="{metricLabel} flex items-center gap-2">
             <Files class="text-nogon-teal size-4 shrink-0" aria-hidden="true" />
-            Indexed files
+            {@render searchLink('Indexed files', 'type:file')}
           </dt>
           <dd class="{metricValue} mt-2">{numbers.format(dashboard.file_count)}</dd>
         </div>
@@ -152,9 +195,7 @@
             <span id="dashboard-history">Search history</span>
           </PageHeader>
           <a class="flex items-center gap-1 text-sm font-semibold" href={resolve('/history')}>
-            {dashboard.scope === 'instance' && config?.authMode === 'user'
-              ? 'My history'
-              : 'View history'}
+            {instanceWithUserAccounts ? 'My history' : 'View history'}
             <ArrowRight class="size-4" aria-hidden="true" />
           </a>
         </div>

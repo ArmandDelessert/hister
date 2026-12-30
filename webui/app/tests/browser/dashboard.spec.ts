@@ -14,7 +14,7 @@ for (const scope of ['personal', 'instance'] as const) {
           doc_count: 7,
           file_count: 2,
           top_domains: [{ term: 'example.com', count: 5 }],
-          top_languages: [],
+          top_languages: [{ term: 'en', count: 6 }],
           history: { entry_count: 12, page_count: 8, pinned_count: 1 },
           ...(scope === 'instance'
             ? { user_count: 3, top_users: [{ username: 'alice', doc_count: 4 }] }
@@ -55,6 +55,24 @@ for (const scope of ['personal', 'instance'] as const) {
       await expect(page.getByRole('heading', { name: 'Largest user indexes' })).toHaveCount(0);
       await expect(page.getByRole('link', { name: 'View history' })).toBeVisible();
     }
+
+    const ownerFilter = scope === 'personal' ? ' user_id:1' : '';
+    for (const [label, filter] of [
+      ['Indexed files', 'type:file'],
+      ['example.com', 'domain:example.com'],
+      ['en', 'language_exact:en'],
+    ]) {
+      const link = page.getByRole('link', { name: label, exact: true });
+      const params = new URLSearchParams({ q: `${filter}${ownerFilter}` });
+      await expect(link).toHaveAttribute('href', `/?${params}`);
+      if (scope === 'instance') {
+        await expect(link).toHaveAccessibleDescription(
+          'Search links show your documents and shared documents.',
+        );
+      }
+    }
+    await page.getByRole('link', { name: 'example.com', exact: true }).click();
+    await expect(page.getByRole('searchbox')).toHaveValue(`domain:example.com${ownerFilter}`);
   });
 }
 

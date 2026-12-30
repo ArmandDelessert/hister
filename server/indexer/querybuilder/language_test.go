@@ -43,6 +43,9 @@ func TestLanguageFilters(t *testing.T) {
 		{"language:en -language:en-us", []string{"en", "en-GB"}},
 		{"language:unknown", []string{"unknown"}},
 		{"language:zz", nil},
+		{"language_exact:en", []string{"en"}},
+		{"language_exact:en-US", []string{"en-US"}},
+		{"language_exact:no", []string{"no"}},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			res, err := idx.Search(bleve.NewSearchRequest(Build(tc.query)))

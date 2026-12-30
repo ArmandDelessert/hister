@@ -8,6 +8,12 @@
   import { publicConfig } from '#lib/stores.js';
 
   const numbers = new Intl.NumberFormat();
+  const percentages = new Intl.NumberFormat(undefined, {
+    style: 'percent',
+    maximumFractionDigits: 1,
+  });
+  const smallestDisplayedShare = 0.001;
+  const languageNames = new Intl.DisplayNames('en', { type: 'language', fallback: 'none' });
   const config = $derived($publicConfig);
   const identity = $derived(
     config && [config.authMode, config.authenticated, config.userId, config.canConfigure].join('/'),
@@ -49,6 +55,15 @@
   const panel = 'border-brutal-border bg-card-surface min-w-0 border-2 p-4 sm:p-5';
   const metricLabel = 'font-space text-text-brand-secondary text-sm font-semibold';
   const metricValue = 'font-outfit text-text-brand text-3xl font-bold tabular-nums sm:text-4xl';
+
+  function languageName(tag: string): string {
+    if (tag === 'unknown') return 'Unknown language';
+    try {
+      return languageNames.of(tag) ?? tag;
+    } catch {
+      return tag;
+    }
+  }
 
   function searchHref(filter: string): string | undefined {
     let query = filter;
@@ -106,24 +121,44 @@
     )}
     <ol id={name ? `dashboard-${name}-list` : undefined} class="mt-4 space-y-3" role="list">
       {#each visibleItems as item (item.label)}
+        {const label = $derived(name === 'languages' ? languageName(item.label) : item.label)}
+        {const share = $derived(dashboard?.doc_count ? item.count / dashboard.doc_count : 0)}
+        {const smallShare = $derived(share > 0 && share < smallestDisplayedShare)}
+        {const shareLabel = $derived(
+          percentages.format(smallShare ? smallestDisplayedShare : share),
+        )}
         <li>
           <div class="flex items-baseline justify-between gap-4 text-sm">
             <span class="min-w-0 font-medium break-words">
               {#if name}
                 {@render searchLink(
-                  item.label,
+                  label,
                   `${name === 'domains' ? 'domain' : 'language_exact'}:${literalQueryValue(item.label)}`,
                 )}
+                {#if name === 'languages' && label !== item.label && item.label !== 'unknown'}
+                  <span class="text-text-brand-secondary text-xs">{item.label}</span>
+                {/if}
               {:else}
                 {item.label}
               {/if}
             </span>
-            <span class="shrink-0 font-semibold tabular-nums">{numbers.format(item.count)}</span>
+            <span class="flex shrink-0 items-baseline gap-2 tabular-nums">
+              <span class="font-semibold">{numbers.format(item.count)}</span>
+              <span class="text-text-brand-secondary text-xs" aria-hidden="true">
+                {smallShare ? `<${shareLabel}` : shareLabel}
+              </span>
+            </span>
           </div>
-          <div class="bg-border-brand-muted mt-1.5 h-1" aria-hidden="true">
+          <div
+            class="bg-border-brand-muted mt-1.5 h-1"
+            role="meter"
+            aria-label="Share of indexed documents"
+            aria-valuenow={share * 100}
+            aria-valuetext={smallShare ? `Less than ${shareLabel}` : shareLabel}
+          >
             <div
               class="h-full"
-              style:width={`${(item.count / items[0].count) * 100}%`}
+              style:width={`${share * 100}%`}
               style:background-color={`var(--${color})`}
             ></div>
           </div>
@@ -168,14 +203,14 @@
         <div class={panel}>
           <dt class="{metricLabel} flex items-center gap-2">
             <Layers3 class="text-nogon-indigo size-4 shrink-0" aria-hidden="true" />
-            Indexed documents
+            Total indexed
           </dt>
           <dd class="{metricValue} mt-2">{numbers.format(dashboard.doc_count)}</dd>
         </div>
         <div class={panel}>
           <dt class="{metricLabel} flex items-center gap-2">
             <Files class="text-nogon-teal size-4 shrink-0" aria-hidden="true" />
-            {@render searchLink('Indexed files', 'type:file')}
+            {@render searchLink('Files', 'type:file')}
           </dt>
           <dd class="{metricValue} mt-2">{numbers.format(dashboard.file_count)}</dd>
         </div>

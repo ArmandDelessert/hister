@@ -11,13 +11,18 @@ for (const scope of ['personal', 'instance'] as const) {
       route.fulfill({
         json: {
           scope,
-          doc_count: 7,
+          doc_count: 2000,
           file_count: 2,
-          top_domains: [{ term: 'example.com', count: 5 }],
-          top_languages: [{ term: 'en', count: 6 }],
+          top_domains: [{ term: 'example.com', count: 500 }],
+          top_languages: [
+            { term: 'en', count: 600 },
+            { term: 'hu', count: 200 },
+            { term: 'unknown', count: 1 },
+            { term: 'legacy_tag', count: 1 },
+          ],
           history: { entry_count: 12, page_count: 8, pinned_count: 1 },
           ...(scope === 'instance'
-            ? { user_count: 3, top_users: [{ username: 'alice', doc_count: 4 }] }
+            ? { user_count: 3, top_users: [{ username: 'alice', doc_count: 400 }] }
             : {}),
         },
       }),
@@ -42,15 +47,28 @@ for (const scope of ['personal', 'instance'] as const) {
     await menu.getByRole('menuitem', { name: 'Dashboard', exact: true }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+    await expect(page.getByText('Total indexed', { exact: true })).toBeVisible();
     await expect(page.getByText('example.com', { exact: true })).toBeVisible();
     await expect(
       page.getByRole('heading', { name: /^(Search history|Top domains|Top languages)$/ }),
     ).toHaveText(['Search history', 'Top domains', 'Top languages']);
     await expect(page.getByRole('button', { name: 'Show all domains' })).toHaveCount(0);
 
+    const domains = page.getByRole('region', { name: 'Top domains' });
+    await expect(domains.getByText('25%', { exact: true })).toBeVisible();
+    await expect(
+      domains.getByRole('meter', { name: 'Share of indexed documents' }),
+    ).toHaveAttribute('aria-valuenow', '25');
+    const languages = page.getByRole('region', { name: 'Top languages' });
+    const english = languages.getByRole('listitem').filter({ hasText: 'English' });
+    await expect(english.getByText('30%', { exact: true })).toBeVisible();
+    const unknown = languages.getByRole('listitem').filter({ hasText: 'Unknown language' });
+    await expect(unknown.getByText('<0.1%', { exact: true })).toBeVisible();
+
     if (scope === 'instance') {
-      await expect(page.getByRole('heading', { name: 'Largest user indexes' })).toBeVisible();
-      await expect(page.getByText('alice', { exact: true })).toBeVisible();
+      const users = page.getByRole('region', { name: 'Largest user indexes' });
+      await expect(users.getByText('alice', { exact: true })).toBeVisible();
+      await expect(users.getByText('20%', { exact: true })).toBeVisible();
     } else {
       await expect(page.getByRole('heading', { name: 'Largest user indexes' })).toHaveCount(0);
       await expect(page.getByRole('link', { name: 'View history' })).toBeVisible();
@@ -58,9 +76,12 @@ for (const scope of ['personal', 'instance'] as const) {
 
     const ownerFilter = scope === 'personal' ? ' user_id:1' : '';
     for (const [label, filter] of [
-      ['Indexed files', 'type:file'],
+      ['Files', 'type:file'],
       ['example.com', 'domain:example.com'],
-      ['en', 'language_exact:en'],
+      ['English', 'language_exact:en'],
+      ['Hungarian', 'language_exact:hu'],
+      ['Unknown language', 'language_exact:unknown'],
+      ['legacy_tag', 'language_exact:legacy_tag'],
     ]) {
       const link = page.getByRole('link', { name: label, exact: true });
       const params = new URLSearchParams({ q: `${filter}${ownerFilter}` });

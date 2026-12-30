@@ -82,8 +82,9 @@
   {#if count > rankingPreviewSize}
     {const expanded = $derived(expandedRankings[name])}
     <Button
-      variant="ghost"
+      variant="outline"
       size="sm"
+      class="border-brutal-border dark:border-brutal-border border-2"
       aria-controls={`dashboard-${name}-list`}
       aria-expanded={expanded}
       onclick={() => (expandedRankings[name] = !expanded)}

@@ -108,9 +108,11 @@ test('previews five domains and languages with independent controls to show more
   await expect(languageEntries).toHaveCount(5);
 
   const showDomains = domains.getByRole('button', { name: 'Show all domains' });
+  await expect(showDomains).not.toHaveCSS('border-top-width', '0px');
   await expect(showDomains).toHaveAttribute('aria-expanded', 'false');
   await showDomains.click();
   const hideDomains = domains.getByRole('button', { name: 'Show fewer domains' });
+  await expect(hideDomains).not.toHaveCSS('border-top-width', '0px');
   await expect(hideDomains).toHaveAttribute('aria-expanded', 'true');
   await expect(domainEntries).toHaveCount(6);
   await expect(languageEntries).toHaveCount(5);

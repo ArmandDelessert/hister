@@ -5,6 +5,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
@@ -54,6 +55,25 @@ type HistoryItem struct {
 	Title     string    `json:"title"`
 	URL       string    `json:"url"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type HistorySummary struct {
+	EntryCount  int64 `json:"entry_count"`
+	PageCount   int64 `json:"page_count"`
+	PinnedCount int64 `json:"pinned_count"`
+}
+
+// SummarizeHistory includes all owners when owner is nil.
+func SummarizeHistory(ctx context.Context, owner *uint) (HistorySummary, error) {
+	var summary HistorySummary
+	q := historyItemsQuery().WithContext(ctx)
+	if owner != nil {
+		q = q.Where("histories.user_id = ?", *owner)
+	}
+	err := q.Select(`COUNT(*) AS entry_count,
+		COUNT(DISTINCT history_links.link_id) AS page_count,
+		COALESCE(SUM(CASE WHEN history_links.pinned THEN 1 ELSE 0 END), 0) AS pinned_count`).Scan(&summary).Error
+	return summary, err
 }
 
 func GetOrCreateLink(u, title string) *Link {
@@ -230,11 +250,14 @@ func GetHistoryItemTimestampsFilteredByDate(userID uint, filter string, dateFrom
 	return timestamps, err
 }
 
-func filteredHistoryItems(userID uint, filter string) *gorm.DB {
-	q := DB.Table("history_links").
+func historyItemsQuery() *gorm.DB {
+	return DB.Table("history_links").
 		Joins("JOIN links ON history_links.link_id = links.id").
-		Joins("JOIN histories ON history_links.history_id = histories.id").
-		Where("histories.user_id = ?", userID)
+		Joins("JOIN histories ON history_links.history_id = histories.id")
+}
+
+func filteredHistoryItems(userID uint, filter string) *gorm.DB {
+	q := historyItemsQuery().Where("histories.user_id = ?", userID)
 	if filter = strings.TrimSpace(filter); filter != "" {
 		filter = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(filter))
 		pattern := "%" + filter + "%"

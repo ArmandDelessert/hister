@@ -67,6 +67,8 @@ In particular, they will never make requests to any site you are visiting (they 
 Type <http://localhost:4433> (or, equivalently, `http://127.0.0.1:4433`) into your browser's address bar, and you will access Nogon's interface.
 There, you can perform searches, add indexing rules... feel free to look around!
 
+Choose **Dashboard** from the navigation menu to see how many documents and files you have indexed, your top domains and languages, and a summary of your search history. Administrators and instances with user handling disabled see totals for the whole instance, including account counts and the largest user indexes by document count.
+
 If JavaScript is unavailable, the home page automatically shows the basic search form. You can also add `/basic` to your Nogon address to use it at any time. Web results open directly. File results show their paths and excerpts only. To sign in on a private instance, allow cookies for your Nogon site.
 
 To find your first page:

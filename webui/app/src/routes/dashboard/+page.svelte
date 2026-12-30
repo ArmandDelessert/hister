@@ -1,0 +1,184 @@
+<script lang="ts">
+  import { resolve } from '$app/paths';
+  import { PageHeader } from '@nogon/components';
+  import { Button } from '@nogon/components/ui/button';
+  import { ArrowRight, Files, Layers3, UsersRound } from '@lucide/svelte';
+  import { fetchConfig, fetchDashboard, type Dashboard } from '#lib/api.js';
+  import { publicConfig } from '#lib/stores.js';
+
+  const numbers = new Intl.NumberFormat();
+  const config = $derived($publicConfig);
+  const identity = $derived(
+    config && [config.authMode, config.authenticated, config.userId, config.canConfigure].join('/'),
+  );
+  let dashboard = $state<Dashboard | null>(null);
+  let failed = $state(false);
+  let retry = $state(0);
+
+  $effect(() => {
+    const configReady = identity !== null;
+    void retry;
+    const request = new AbortController();
+    dashboard = null;
+    failed = false;
+
+    async function load() {
+      try {
+        if (!configReady) {
+          await fetchConfig();
+          return;
+        }
+        const result = await fetchDashboard(request.signal);
+        if (!request.signal.aborted) dashboard = result;
+      } catch {
+        if (!request.signal.aborted) failed = true;
+      }
+    }
+
+    void load();
+    return () => request.abort();
+  });
+
+  const panel = 'border-brutal-border bg-card-surface min-w-0 border-2 p-4 sm:p-5';
+  const metricLabel = 'font-space text-text-brand-secondary text-sm font-semibold';
+  const metricValue = 'font-outfit text-text-brand text-3xl font-bold tabular-nums sm:text-4xl';
+</script>
+
+<svelte:head><title>Nogon | Dashboard</title></svelte:head>
+
+{#snippet ranking(items: { label: string; count: number }[], empty: string, color: string)}
+  {#if items.length}
+    <ol class="mt-4 space-y-3" role="list">
+      {#each items as item (item.label)}
+        <li>
+          <div class="flex items-baseline justify-between gap-4 text-sm">
+            <span class="min-w-0 font-medium break-words">{item.label}</span>
+            <span class="shrink-0 font-semibold tabular-nums">{numbers.format(item.count)}</span>
+          </div>
+          <div class="bg-border-brand-muted mt-1.5 h-1" aria-hidden="true">
+            <div
+              class="h-full"
+              style:width={`${(item.count / items[0].count) * 100}%`}
+              style:background-color={`var(--${color})`}
+            ></div>
+          </div>
+        </li>
+      {/each}
+    </ol>
+  {:else}
+    <p class="text-text-brand-secondary mt-4 text-sm">{empty}</p>
+  {/if}
+{/snippet}
+
+<div class="flex-1 overflow-y-auto">
+  <div class="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-10">
+    <div class="mb-6">
+      <PageHeader color="nogon-amber" size="lg">Dashboard</PageHeader>
+      {#if dashboard}
+        <p class="text-text-brand-secondary mt-2 text-sm">
+          {dashboard.scope === 'instance' ? 'Entire instance' : 'Your account'}
+        </p>
+      {/if}
+    </div>
+
+    {#if failed}
+      <div class="{panel} flex flex-wrap items-center justify-between gap-3">
+        <p role="alert">Could not load the dashboard.</p>
+        <Button variant="outline" onclick={() => retry++}>Retry</Button>
+      </div>
+    {:else if !dashboard}
+      <p class="text-text-brand-secondary text-sm" role="status">Loading dashboard…</p>
+    {:else}
+      <dl
+        class={[
+          'mb-4 grid grid-cols-2 gap-3 sm:gap-4',
+          dashboard.user_count !== undefined && 'sm:grid-cols-3',
+        ]}
+      >
+        <div class={panel}>
+          <dt class="{metricLabel} flex items-center gap-2">
+            <Layers3 class="text-nogon-indigo size-4 shrink-0" aria-hidden="true" />
+            Indexed documents
+          </dt>
+          <dd class="{metricValue} mt-2">{numbers.format(dashboard.doc_count)}</dd>
+        </div>
+        <div class={panel}>
+          <dt class="{metricLabel} flex items-center gap-2">
+            <Files class="text-nogon-teal size-4 shrink-0" aria-hidden="true" />
+            Indexed files
+          </dt>
+          <dd class="{metricValue} mt-2">{numbers.format(dashboard.file_count)}</dd>
+        </div>
+        {#if dashboard.user_count !== undefined}
+          <div class="{panel} col-span-2 sm:col-span-1">
+            <dt class="{metricLabel} flex items-center gap-2">
+              <UsersRound class="text-nogon-amber size-4 shrink-0" aria-hidden="true" />
+              User accounts
+            </dt>
+            <dd class="{metricValue} mt-2">{numbers.format(dashboard.user_count)}</dd>
+          </div>
+        {/if}
+      </dl>
+
+      <div class="grid gap-4 md:grid-cols-2">
+        <section class={panel} aria-labelledby="dashboard-domains">
+          <PageHeader tag="h2" size="sm" color="nogon-indigo" class="mb-1">
+            <span id="dashboard-domains">Top domains</span>
+          </PageHeader>
+          {@render ranking(
+            dashboard.top_domains.map(({ term, count }) => ({ label: term, count })),
+            'No indexed domains yet.',
+            'nogon-indigo',
+          )}
+        </section>
+        <section class={panel} aria-labelledby="dashboard-languages">
+          <PageHeader tag="h2" size="sm" color="nogon-teal" class="mb-1">
+            <span id="dashboard-languages">Top languages</span>
+          </PageHeader>
+          {@render ranking(
+            dashboard.top_languages.map(({ term, count }) => ({ label: term, count })),
+            'No indexed languages yet.',
+            'nogon-teal',
+          )}
+        </section>
+        <section class={panel} aria-labelledby="dashboard-history">
+          <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <PageHeader tag="h2" size="sm" color="nogon-indigo">
+              <span id="dashboard-history">Search history</span>
+            </PageHeader>
+            <a class="flex items-center gap-1 text-sm font-semibold" href={resolve('/history')}>
+              {dashboard.scope === 'instance' && config?.authMode === 'user'
+                ? 'My history'
+                : 'View history'}
+              <ArrowRight class="size-4" aria-hidden="true" />
+            </a>
+          </div>
+          <dl class="mt-4 space-y-3">
+            {#each [['History entries', dashboard.history.entry_count], ['Unique pages', dashboard.history.page_count], ['Pinned entries', dashboard.history.pinned_count]] as const as [label, count] (label)}
+              <div class="flex items-baseline justify-between gap-4">
+                <dt class={metricLabel}>{label}</dt>
+                <dd class="font-outfit text-xl font-bold tabular-nums">{numbers.format(count)}</dd>
+              </div>
+            {/each}
+          </dl>
+        </section>
+        {#if dashboard.user_count !== undefined}
+          <section class={panel} aria-labelledby="dashboard-users">
+            <PageHeader tag="h2" size="sm" color="nogon-amber">
+              <span id="dashboard-users">Largest user indexes</span>
+            </PageHeader>
+            <p class="text-text-brand-secondary mt-1 text-sm">Indexed documents per user</p>
+            {@render ranking(
+              (dashboard.top_users ?? []).map(({ username, doc_count }) => ({
+                label: username,
+                count: doc_count,
+              })),
+              'No user indexes yet.',
+              'nogon-amber',
+            )}
+          </section>
+        {/if}
+      </div>
+    {/if}
+  </div>
+</div>

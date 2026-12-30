@@ -1008,6 +1008,14 @@ func init() {
 			},
 		},
 		{
+			Name:        "Dashboard",
+			Path:        "/api/dashboard",
+			Method:      GET,
+			NoStore:     true,
+			Handler:     serveDashboard,
+			Description: "Summarize indexed documents, domains, languages, and history. Administrators and instances with user handling disabled also receive instance totals and the largest user indexes by document count.",
+		},
+		{
 			Name:         "Stats",
 			Path:         "/api/stats",
 			Method:       GET,

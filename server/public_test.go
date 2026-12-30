@@ -918,6 +918,130 @@ func TestTokenLoginSetsHttpOnlySessionCookieAndAuthenticates(t *testing.T) {
 	}
 }
 
+func TestDashboardScopesIndexAndHistory(t *testing.T) {
+	cfg, handler, idx, admin := newUserDeletionTestServer(t)
+	alice := testutil.CreateUser(t, "alice")
+	inactive := testutil.CreateUser(t, "inactive")
+	for _, fixture := range []struct {
+		owner    uint
+		url      string
+		language string
+	}{
+		{0, "https://shared.example/", "de"},
+		{admin.ID, "https://private.example/one", "en"},
+		{admin.ID, "https://private.example/two", "de"},
+		{alice.ID, "https://alice.example/", "en"},
+	} {
+		domain, _, _ := strings.Cut(strings.TrimPrefix(fixture.url, "https://"), "/")
+		if err := idx.Add(&document.Document{URL: fixture.url, Domain: domain, Title: fixture.url, Text: "Dashboard fixture", Language: fixture.language, UserID: fixture.owner, Processed: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := model.UpdateHistory(fixture.owner, "dashboard", fixture.url, fixture.url); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := idx.Add(&document.Document{URL: "remote-file://laptop/README.md", Title: "README", Text: "Dashboard file", Type: document.RemoteFile, UserID: admin.ID, Processed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UpdateHistory(alice.ID, "another query", "https://alice.example/", "Alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.SetHistoryPinned(alice.ID, "dashboard", "https://alice.example/", "Alice", true); err != nil {
+		t.Fatal(err)
+	}
+
+	type indexSize struct {
+		Username string `json:"username"`
+		Count    int    `json:"doc_count"`
+	}
+	type historySummary struct {
+		Entries int `json:"entry_count"`
+		Pages   int `json:"page_count"`
+		Pinned  int `json:"pinned_count"`
+	}
+	type dashboardSummary struct {
+		Scope     string              `json:"scope"`
+		Documents int                 `json:"doc_count"`
+		Files     int                 `json:"file_count"`
+		Domains   []indexer.TermCount `json:"top_domains"`
+		Languages []indexer.TermCount `json:"top_languages"`
+		History   historySummary      `json:"history"`
+		UserCount *int                `json:"user_count"`
+		TopUsers  []indexSize         `json:"top_users"`
+	}
+	check := func(t *testing.T, handler http.Handler, token string, want dashboardSummary) {
+		t.Helper()
+		response := testutil.ServeHTTP(t, handler, http.MethodGet,
+			fmt.Sprintf("/api/dashboard?user_id=%d&scope=instance", admin.ID), nil, map[string]string{
+				"Authorization": "Bearer " + token, "X-Nogon-Target-User-ID": fmt.Sprint(admin.ID),
+			})
+		var body dashboardSummary
+		if err := json.Unmarshal(response.Body.Bytes(), &body); response.Code != http.StatusOK || err != nil {
+			t.Fatalf("dashboard response: %d %s (%v)", response.Code, response.Body, err)
+		}
+		if response.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("dashboard Cache-Control = %q, want no-store", response.Header().Get("Cache-Control"))
+		}
+		if body.Scope != want.Scope || body.Documents != want.Documents || body.Files != want.Files || body.History != want.History {
+			t.Errorf("dashboard totals = %s, want %+v", response.Body, want)
+		}
+		if !slices.Equal(body.Domains, want.Domains) || !slices.Equal(body.Languages, want.Languages) {
+			t.Errorf("dashboard rankings = %s, want domains %+v and languages %+v", response.Body, want.Domains, want.Languages)
+		}
+		if !slices.Equal(body.TopUsers, want.TopUsers) || (want.UserCount == nil && body.UserCount != nil) || (want.UserCount != nil && (body.UserCount == nil || *body.UserCount != *want.UserCount)) {
+			t.Errorf("account totals for %q: %s", want.Scope, response.Body)
+		}
+	}
+	instance := dashboardSummary{
+		Scope:     "instance",
+		Documents: 5,
+		Files:     1,
+		Domains:   []indexer.TermCount{{Term: "private.example", Count: 2}, {Term: "alice.example", Count: 1}, {Term: "shared.example", Count: 1}},
+		Languages: []indexer.TermCount{{Term: "de", Count: 2}, {Term: "en", Count: 2}, {Term: document.UnknownLanguage, Count: 1}},
+		History:   historySummary{Entries: 5, Pages: 4, Pinned: 1},
+		UserCount: new(3),
+		TopUsers:  []indexSize{{Username: "admin", Count: 3}, {Username: "alice", Count: 1}},
+	}
+	t.Run("personal", func(t *testing.T) {
+		check(t, handler, alice.Token, dashboardSummary{
+			Scope:     "personal",
+			Documents: 1,
+			Domains:   []indexer.TermCount{{Term: "alice.example", Count: 1}},
+			Languages: []indexer.TermCount{{Term: "en", Count: 1}},
+			History:   historySummary{Entries: 2, Pages: 1, Pinned: 1},
+		})
+	})
+	t.Run("empty account", func(t *testing.T) {
+		check(t, handler, inactive.Token, dashboardSummary{Scope: "personal"})
+	})
+	t.Run("admin", func(t *testing.T) {
+		check(t, handler, admin.Token, instance)
+	})
+	t.Run("public visitor", func(t *testing.T) {
+		response := testutil.ServeHTTP(t, handler, http.MethodGet, "/api/dashboard", nil, nil)
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("anonymous dashboard: %d %s, want 403", response.Code, response.Body)
+		}
+	})
+	t.Run("user handling disabled", func(t *testing.T) {
+		singleUser := *cfg
+		singleUser.App.UserHandling = false
+		singleUser.App.AccessToken = "secret"
+		singleUserHandler := registerEndpoints(&singleUser, idx)
+		check(t, singleUserHandler, "secret", instance)
+		response := testutil.ServeHTTP(t, singleUserHandler, http.MethodGet, "/api/dashboard", nil, nil)
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("public visitor without the instance token: %d %s, want 403", response.Code, response.Body)
+		}
+	})
+	t.Run("instance without authentication", func(t *testing.T) {
+		singleUser := *cfg
+		singleUser.App.UserHandling = false
+		singleUser.App.Public = false
+		check(t, registerEndpoints(&singleUser, idx), "", instance)
+	})
+}
+
 func TestPublicModeEnablesHistoryForAuthenticatedCallers(t *testing.T) {
 	_, handler := newPublicTokenTestServer(t)
 	anonymousRec := testutil.ServeHTTP(t, handler, http.MethodPost, "/api/history", strings.NewReader(`{"query":"q","url":"https://example.com","title":"Example"}`), map[string]string{

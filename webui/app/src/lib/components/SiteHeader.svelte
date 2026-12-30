@@ -32,11 +32,15 @@
     },
   ];
 
+  const showWriteNav = $derived(!config?.public || !!config?.canWrite);
   const extensionBrowser = detectExtensionBrowser(navigator.userAgent);
   const secondaryMenuItems = $derived([
     { label: 'My preferences', href: 'preferences', color: 'var(--nogon-indigo)' },
     ...(config?.canConfigure
       ? [{ label: 'Instance settings', href: 'settings', color: 'var(--nogon-indigo)' }]
+      : []),
+    ...(showWriteNav
+      ? [{ label: 'Dashboard', href: 'dashboard', color: 'var(--nogon-amber)' }]
       : []),
     ...secondaryItems,
   ]);
@@ -54,7 +58,6 @@
   const navLink =
     'primary-link font-space relative p-3 text-[11px] font-semibold tracking-[1px] uppercase no-underline transition-colors hover:no-underline md:p-6 md:text-[13px] md:tracking-[1.5px]';
 
-  const showWriteNav = $derived(!config?.public || !!config?.canWrite);
   const showLogin = $derived(
     !!config &&
       !config.authenticated &&

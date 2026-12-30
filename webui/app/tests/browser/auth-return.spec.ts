@@ -103,6 +103,29 @@ test('a rejected configuration request preserves the search query and fragment',
   await expect(page).toHaveURL(new URL(target, 'http://127.0.0.1:4174').href);
 });
 
+test('public mode login returns to /dashboard', async ({ page }) => {
+  const config = await mockLogin(page, 'user', true);
+  await page.route('**/api/dashboard', (route) =>
+    config.authenticated
+      ? route.fulfill({
+          json: {
+            scope: 'personal',
+            doc_count: 0,
+            file_count: 0,
+            top_domains: [],
+            top_languages: [],
+            history: { entry_count: 0, page_count: 0, pinned_count: 0 },
+          },
+        })
+      : route.fulfill({ status: 403 }),
+  );
+  await page.goto('/dashboard');
+  await expect(page).toHaveURL((url) => url.searchParams.get('return_to') === '/dashboard');
+  await signIn(page, 'user');
+  await expect(page).toHaveURL('http://127.0.0.1:4174/dashboard');
+  await expect(page.getByText('No indexed domains yet.')).toBeVisible();
+});
+
 test('OAuth receives the local return destination', async ({ page }) => {
   await mockLogin(page, 'user');
   let returnTo: string | null = null;

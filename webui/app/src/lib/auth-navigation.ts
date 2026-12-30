@@ -4,6 +4,7 @@ import { resolve } from '$app/paths';
 const returnPages = new Set([
   '',
   '/add',
+  '/dashboard',
   '/rules',
   '/history',
   '/profile',

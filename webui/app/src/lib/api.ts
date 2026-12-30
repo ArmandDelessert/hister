@@ -42,6 +42,17 @@ export interface ExtractorInfo {
   options?: Record<string, unknown>;
 }
 
+export interface Dashboard {
+  scope: 'personal' | 'instance';
+  doc_count: number;
+  file_count: number;
+  top_domains: { term: string; count: number }[];
+  top_languages: { term: string; count: number }[];
+  history: { entry_count: number; page_count: number; pinned_count: number };
+  user_count?: number;
+  top_users?: { username: string; doc_count: number }[];
+}
+
 let _config: AppConfig | null = null;
 let _configRequest: Promise<AppConfig> | null = null;
 let _csrf: string = '';
@@ -181,5 +192,11 @@ export async function fetchExtractors(): Promise<ExtractorInfo[]> {
   if (!res.ok) {
     throw new Error('Failed to fetch extractors');
   }
+  return res.json();
+}
+
+export async function fetchDashboard(signal: AbortSignal): Promise<Dashboard> {
+  const res = await apiFetch('/dashboard', { signal });
+  if (!res.ok) throw new Error('Failed to load the dashboard');
   return res.json();
 }

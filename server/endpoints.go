@@ -2137,6 +2137,62 @@ func endpointMutates(e *Endpoint) bool {
 	return e.Method != http.MethodGet && e.Method != http.MethodHead
 }
 
+type dashboardUserIndex struct {
+	Username string `json:"username"`
+	DocCount int    `json:"doc_count"`
+}
+
+func serveDashboard(c *webContext) {
+	ctx := c.Request.Context()
+	var owner *uint
+	scope := "instance"
+	if c.Config.App.UserHandling && !c.IsAdmin {
+		owner = &c.UserID
+		scope = "personal"
+	}
+	index, err := c.Indexer.DashboardStats(ctx, owner)
+	if err != nil {
+		log.Error().Err(err).Msg("failed to summarize dashboard index")
+		serve500(c)
+		return
+	}
+	history, err := model.SummarizeHistory(ctx, owner)
+	if err != nil {
+		log.Error().Err(err).Msg("failed to summarize dashboard history")
+		serve500(c)
+		return
+	}
+	response := struct {
+		indexer.DashboardIndex
+		Scope     string               `json:"scope"`
+		History   model.HistorySummary `json:"history"`
+		UserCount *int                 `json:"user_count,omitempty"`
+		TopUsers  []dashboardUserIndex `json:"top_users,omitempty"`
+	}{DashboardIndex: index, Scope: scope, History: history}
+	if owner == nil {
+		users, err := model.ListUsers("", 0, -1)
+		if err != nil {
+			log.Error().Err(err).Msg("failed to list dashboard users")
+			serve500(c)
+			return
+		}
+		response.UserCount = new(len(users))
+		names := make(map[uint]string, len(users))
+		for _, user := range users {
+			names[user.ID] = user.Username
+		}
+		for _, count := range index.OwnerCounts {
+			if username, ok := names[count.UserID]; ok {
+				response.TopUsers = append(response.TopUsers, dashboardUserIndex{Username: username, DocCount: count.DocCount})
+				if len(response.TopUsers) == 10 {
+					break
+				}
+			}
+		}
+	}
+	c.JSON(response)
+}
+
 func serveStats(c *webContext) {
 	var hs []*model.HistoryItem
 	if historyEnabled(c) {

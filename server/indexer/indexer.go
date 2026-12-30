@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -41,6 +42,7 @@ import (
 	"github.com/blevesearch/bleve/v2/analysis/tokenizer/unicode"
 	"github.com/blevesearch/bleve/v2/index/scorch"
 	"github.com/blevesearch/bleve/v2/mapping"
+	"github.com/blevesearch/bleve/v2/numeric"
 	"github.com/blevesearch/bleve/v2/search"
 	"github.com/blevesearch/bleve/v2/search/query"
 	"github.com/rs/zerolog/log"
@@ -343,9 +345,13 @@ type indexingMetric struct {
 }
 
 func (i *Indexer) searchIndexes(req *bleve.SearchRequest) (*bleve.SearchResult, error) {
+	return i.searchIndexesContext(context.Background(), req)
+}
+
+func (i *Indexer) searchIndexesContext(ctx context.Context, req *bleve.SearchRequest) (*bleve.SearchResult, error) {
 	i.indexesMu.RLock()
 	defer i.indexesMu.RUnlock()
-	res, err := i.idx.Search(req)
+	res, err := i.idx.SearchInContext(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -1209,17 +1215,95 @@ func (i *Indexer) TotalFilesByUser(userID uint) uint64 {
 	return i.total(bleve.NewConjunctionQuery(fileTypeQuery(), userDocumentsQuery(userID)))
 }
 
-func userDocumentsQuery(userID uint) query.Query {
+type DashboardIndex struct {
+	DocCount    uint64                `json:"doc_count"`
+	FileCount   int                   `json:"file_count"`
+	TopDomains  []TermCount           `json:"top_domains"`
+	Languages   []TermCount           `json:"top_languages"`
+	OwnerCounts []DashboardOwnerCount `json:"-"`
+}
+
+type DashboardOwnerCount struct {
+	UserID   uint
+	DocCount int
+}
+
+// DashboardStats summarizes the whole index for a nil owner, or one owner's
+// documents for a non-nil owner.
+func (i *Indexer) DashboardStats(ctx context.Context, owner *uint) (DashboardIndex, error) {
+	var q query.Query = bleve.NewMatchAllQuery()
+	if owner != nil {
+		q = ownedDocumentsQuery(*owner)
+	}
+	req := bleve.NewSearchRequestOptions(q, 0, 0, false)
+	req.Score = "none"
+	// Retain terms until all language indexes have been merged so the global
+	// rankings include counts from indexes where a term may be less common.
+	req.AddFacet("domains", bleve.NewFacetRequest("domain", math.MaxInt))
+	req.AddFacet("languages", bleve.NewFacetRequest("language", math.MaxInt))
+	files := bleve.NewFacetRequest("type", 1)
+	files.AddNumericRange("files", new(float64(document.Local)), new(float64(document.RemoteFile)+1))
+	req.AddFacet("files", files)
+	if owner == nil {
+		owners := bleve.NewFacetRequest("user_id", math.MaxInt)
+		// Numeric fields index several precisions. Count only the exact value.
+		owners.SetPrefixFilter(string(numeric.ShiftStartInt64))
+		req.AddFacet("owners", owners)
+	}
+	result, err := i.searchIndexesContext(ctx, req)
+	if err != nil {
+		return DashboardIndex{}, err
+	}
+	topTerms := func(name string) []TermCount {
+		terms := make([]TermCount, 0, 10)
+		if facet := result.Facets[name]; facet != nil && facet.Terms != nil {
+			for _, term := range facet.Terms.Terms() {
+				if term.Term == "" {
+					continue
+				}
+				terms = append(terms, TermCount{Term: term.Term, Count: term.Count})
+				if len(terms) == cap(terms) {
+					break
+				}
+			}
+		}
+		return terms
+	}
+	stats := DashboardIndex{
+		DocCount:   result.Total,
+		TopDomains: topTerms("domains"),
+		Languages:  topTerms("languages"),
+	}
+	if facet := result.Facets["files"]; facet != nil && len(facet.NumericRanges) > 0 {
+		stats.FileCount = facet.NumericRanges[0].Count
+	}
+	if facet := result.Facets["owners"]; facet != nil && facet.Terms != nil {
+		for _, term := range facet.Terms.Terms() {
+			value, err := numeric.PrefixCoded(term.Term).Int64()
+			if err != nil {
+				return DashboardIndex{}, err
+			}
+			if id := uint(numeric.Int64ToFloat64(value)); id != 0 {
+				stats.OwnerCounts = append(stats.OwnerCounts, DashboardOwnerCount{UserID: id, DocCount: term.Count})
+			}
+		}
+	}
+	return stats, nil
+}
+
+func ownedDocumentsQuery(userID uint) query.Query {
 	uid := float64(userID)
 	userQuery := bleve.NewNumericRangeInclusiveQuery(&uid, &uid, new(true), new(true))
 	userQuery.SetField("user_id")
+	return userQuery
+}
+
+func userDocumentsQuery(userID uint) query.Query {
+	userQuery := ownedDocumentsQuery(userID)
 	if userID == 0 {
 		return userQuery
 	}
-	globalID := float64(0)
-	globalQuery := bleve.NewNumericRangeInclusiveQuery(&globalID, &globalID, new(true), new(true))
-	globalQuery.SetField("user_id")
-	return bleve.NewDisjunctionQuery(userQuery, globalQuery)
+	return bleve.NewDisjunctionQuery(userQuery, ownedDocumentsQuery(0))
 }
 
 func fileTypeQuery() query.Query {

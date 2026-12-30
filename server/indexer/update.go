@@ -40,10 +40,7 @@ func documentMutationQuery(text string, userID *uint) (query.Query, error) {
 	if userID == nil {
 		return q, nil
 	}
-	uid := float64(*userID)
-	userQ := bleve.NewNumericRangeInclusiveQuery(&uid, &uid, new(true), new(true))
-	userQ.SetField("user_id")
-	return bleve.NewConjunctionQuery(q, userQ), nil
+	return bleve.NewConjunctionQuery(q, ownedDocumentsQuery(*userID)), nil
 }
 
 func normalizeDocumentChanges(changes *servertypes.DocumentChanges) error {

@@ -309,6 +309,7 @@ func TestOAuthReturnDestination(t *testing.T) {
 		{"basic search", "/nogon/basic?q=%22tides+%26+currents%22&sort=-date", "/basic?q=%22tides+%26+currents%22&sort=-date"},
 		{"rules", "/nogon/rules#aliases", "/rules#aliases"},
 		{"settings", "/nogon/settings#server", "/settings#server"},
+		{"dashboard", "/nogon/dashboard", "/dashboard"},
 		{"personal settings", "/nogon/preferences?source=bookmark#search", "/preferences?source=bookmark#search"},
 		{"default", "", "/"},
 		{"external", "https://outside.example/", "/"},

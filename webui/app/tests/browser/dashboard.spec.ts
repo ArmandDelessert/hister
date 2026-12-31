@@ -62,6 +62,7 @@ for (const scope of ['personal', 'instance'] as const) {
     const languages = page.getByRole('region', { name: 'Top languages' });
     const english = languages.getByRole('listitem').filter({ hasText: 'English' });
     await expect(english.getByText('30%', { exact: true })).toBeVisible();
+    await expect(languages.getByText('No languages identified yet.')).toHaveCount(0);
     const unknown = languages.getByRole('listitem').filter({ hasText: 'Unknown language' });
     await expect(unknown.getByText('<0.1%', { exact: true })).toBeVisible();
 
@@ -94,6 +95,60 @@ for (const scope of ['personal', 'instance'] as const) {
     }
     await page.getByRole('link', { name: 'example.com', exact: true }).click();
     await expect(page.getByRole('searchbox')).toHaveValue(`domain:example.com${ownerFilter}`);
+  });
+}
+
+test('offers to add a URL when the dashboard index is empty', async ({ page }) => {
+  await mockAPI(page, { config: { authMode: 'user', userId: 1, canConfigure: false } });
+  await page.route('**/api/dashboard', (route) =>
+    route.fulfill({
+      json: {
+        scope: 'personal',
+        doc_count: 0,
+        file_count: 0,
+        top_domains: [],
+        top_languages: [],
+        history: { entry_count: 2, page_count: 1, pinned_count: 0 },
+      },
+    }),
+  );
+
+  await page.goto('/dashboard');
+  const addURL = page.getByRole('link', { name: 'Add a URL' });
+  await expect(addURL).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No documents indexed yet' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'View history' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Top languages' })).toHaveCount(0);
+  await addURL.click();
+  await expect(page).toHaveURL(/\/add$/);
+  await expect(page.getByLabel('URL', { exact: true })).toBeVisible();
+});
+
+for (const taggedUnknown of [false, true]) {
+  test(`explains why languages are missing from a populated index (${taggedUnknown ? 'unknown tag' : 'no tags'})`, async ({
+    page,
+  }) => {
+    await mockAPI(page, { config: { authMode: 'user', userId: 1, canConfigure: false } });
+    await page.route('**/api/dashboard', (route) =>
+      route.fulfill({
+        json: {
+          scope: 'personal',
+          doc_count: 1,
+          file_count: 0,
+          top_domains: [{ term: 'example.com', count: 1 }],
+          top_languages: taggedUnknown ? [{ term: 'unknown', count: 1 }] : [],
+          history: { entry_count: 0, page_count: 0, pinned_count: 0 },
+        },
+      }),
+    );
+
+    await page.goto('/dashboard');
+    const languages = page.getByRole('region', { name: 'Top languages' });
+    await expect(languages.getByText('No languages identified yet.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Add a URL' })).toHaveCount(0);
+    if (taggedUnknown) {
+      await expect(languages.getByRole('link', { name: 'Unknown language' })).toBeVisible();
+    }
   });
 }
 

@@ -123,7 +123,7 @@ test('public mode login returns to /dashboard', async ({ page }) => {
   await expect(page).toHaveURL((url) => url.searchParams.get('return_to') === '/dashboard');
   await signIn(page, 'user');
   await expect(page).toHaveURL('http://127.0.0.1:4174/dashboard');
-  await expect(page.getByText('No indexed domains yet.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Add a URL' })).toBeVisible();
 });
 
 test('OAuth receives the local return destination', async ({ page }) => {

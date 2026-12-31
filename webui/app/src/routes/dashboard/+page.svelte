@@ -14,6 +14,8 @@
   });
   const smallestDisplayedShare = 0.001;
   const languageNames = new Intl.DisplayNames('en', { type: 'language', fallback: 'none' });
+  const unknownLanguageTag = 'unknown';
+  const noIdentifiedLanguages = 'No languages identified yet.';
   const config = $derived($publicConfig);
   const identity = $derived(
     config && [config.authMode, config.authenticated, config.userId, config.canConfigure].join('/'),
@@ -57,7 +59,7 @@
   const metricValue = 'font-outfit text-text-brand text-3xl font-bold tabular-nums sm:text-4xl';
 
   function languageName(tag: string): string {
-    if (tag === 'unknown') return 'Unknown language';
+    if (tag === unknownLanguageTag) return 'Unknown language';
     try {
       return languageNames.of(tag) ?? tag;
     } catch {
@@ -135,7 +137,7 @@
                   label,
                   `${name === 'domains' ? 'domain' : 'language_exact'}:${literalQueryValue(item.label)}`,
                 )}
-                {#if name === 'languages' && label !== item.label && item.label !== 'unknown'}
+                {#if name === 'languages' && label !== item.label && item.label !== unknownLanguageTag}
                   <span class="text-text-brand-secondary text-xs">{item.label}</span>
                 {/if}
               {:else}
@@ -225,6 +227,23 @@
         {/if}
       </dl>
 
+      {#if dashboard.doc_count === 0}
+        <section
+          class="{panel} mb-4 flex flex-wrap items-center justify-between gap-3"
+          aria-labelledby="dashboard-empty-index"
+        >
+          <PageHeader tag="h2" size="sm" color="nogon-coral">
+            <span id="dashboard-empty-index">No documents indexed yet</span>
+          </PageHeader>
+          {#if config?.canWrite}
+            <Button href={resolve('/add')} size="sm">
+              Add a URL
+              <ArrowRight class="size-4" aria-hidden="true" />
+            </Button>
+          {/if}
+        </section>
+      {/if}
+
       <section class="{panel} mb-4" aria-labelledby="dashboard-history">
         <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <PageHeader tag="h2" size="sm" color="nogon-indigo">
@@ -245,52 +264,57 @@
         </dl>
       </section>
 
-      <div class="grid items-start gap-4 md:grid-cols-2">
-        <section class={panel} aria-labelledby="dashboard-domains">
-          <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <PageHeader tag="h2" size="sm" color="nogon-indigo">
-              <span id="dashboard-domains">Top domains</span>
-            </PageHeader>
-            {@render rankingToggle('domains', dashboard.top_domains.length)}
-          </div>
-          {@render ranking(
-            dashboard.top_domains.map(({ term, count }) => ({ label: term, count })),
-            'No indexed domains yet.',
-            'nogon-indigo',
-            'domains',
-          )}
-        </section>
-        <section class={panel} aria-labelledby="dashboard-languages">
-          <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <PageHeader tag="h2" size="sm" color="nogon-teal">
-              <span id="dashboard-languages">Top languages</span>
-            </PageHeader>
-            {@render rankingToggle('languages', dashboard.top_languages.length)}
-          </div>
-          {@render ranking(
-            dashboard.top_languages.map(({ term, count }) => ({ label: term, count })),
-            'No indexed languages yet.',
-            'nogon-teal',
-            'languages',
-          )}
-        </section>
-        {#if dashboard.user_count !== undefined}
-          <section class={panel} aria-labelledby="dashboard-users">
-            <PageHeader tag="h2" size="sm" color="nogon-amber">
-              <span id="dashboard-users">Largest user indexes</span>
-            </PageHeader>
-            <p class="text-text-brand-secondary mt-1 text-sm">Indexed documents per user</p>
+      {#if dashboard.doc_count > 0}
+        <div class="grid items-start gap-4 md:grid-cols-2">
+          <section class={panel} aria-labelledby="dashboard-domains">
+            <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <PageHeader tag="h2" size="sm" color="nogon-indigo">
+                <span id="dashboard-domains">Top domains</span>
+              </PageHeader>
+              {@render rankingToggle('domains', dashboard.top_domains.length)}
+            </div>
             {@render ranking(
-              (dashboard.top_users ?? []).map(({ username, doc_count }) => ({
-                label: username,
-                count: doc_count,
-              })),
-              'No user indexes yet.',
-              'nogon-amber',
+              dashboard.top_domains.map(({ term, count }) => ({ label: term, count })),
+              'No indexed domains yet.',
+              'nogon-indigo',
+              'domains',
             )}
           </section>
-        {/if}
-      </div>
+          <section class={panel} aria-labelledby="dashboard-languages">
+            <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <PageHeader tag="h2" size="sm" color="nogon-teal">
+                <span id="dashboard-languages">Top languages</span>
+              </PageHeader>
+              {@render rankingToggle('languages', dashboard.top_languages.length)}
+            </div>
+            {#if dashboard.top_languages.length === 1 && dashboard.top_languages[0].term === unknownLanguageTag}
+              <p class="text-text-brand-secondary mt-4 text-sm">{noIdentifiedLanguages}</p>
+            {/if}
+            {@render ranking(
+              dashboard.top_languages.map(({ term, count }) => ({ label: term, count })),
+              noIdentifiedLanguages,
+              'nogon-teal',
+              'languages',
+            )}
+          </section>
+          {#if dashboard.user_count !== undefined}
+            <section class={panel} aria-labelledby="dashboard-users">
+              <PageHeader tag="h2" size="sm" color="nogon-amber">
+                <span id="dashboard-users">Largest user indexes</span>
+              </PageHeader>
+              <p class="text-text-brand-secondary mt-1 text-sm">Indexed documents per user</p>
+              {@render ranking(
+                (dashboard.top_users ?? []).map(({ username, doc_count }) => ({
+                  label: username,
+                  count: doc_count,
+                })),
+                'No user indexes yet.',
+                'nogon-amber',
+              )}
+            </section>
+          {/if}
+        </div>
+      {/if}
     {/if}
   </div>
 </div>

@@ -1416,6 +1416,13 @@ test('a full final page shows one export count', async ({ page }) => {
 
 const confirmDeleteLabel = 'Ask before deleting a single result';
 
+async function waitForSearchPreferences(page: Page) {
+  const actions = page.getByRole('button', { name: 'Actions', exact: true });
+  await actions.click();
+  await expect(page.getByRole('checkbox', { name: 'Show suggestions', exact: true })).toBeEnabled();
+  await actions.click();
+}
+
 test('a guest can restore the single result prompt and remember the choice from the dialog', async ({
   page,
 }) => {
@@ -1477,7 +1484,7 @@ test('the single result dialog saves to the account and settings can restore con
     if (localStorage.getItem('hister-skip-delete-confirm') === null)
       localStorage.setItem('hister-skip-delete-confirm', 'true');
   });
-  const release = Promise.withResolvers<void>();
+  let preferencesRead = Promise.withResolvers<void>();
   const patches: unknown[] = [];
   let saved = {};
   await page.route('**/api/preferences', async (route) => {
@@ -1485,7 +1492,7 @@ test('the single result dialog saves to the account and settings can restore con
       const { changes } = route.request().postDataJSON();
       patches.push(changes);
       saved = { ...saved, ...changes };
-    } else await release.promise;
+    } else await preferencesRead.promise;
     await route.fulfill({
       json: { user_id: 7, revision: String(patches.length), overrides: saved },
     });
@@ -1497,6 +1504,9 @@ test('the single result dialog saves to the account and settings can restore con
   });
   const prompt = page.getByRole('dialog', { name: 'Delete result', exact: true });
   const remember = prompt.getByRole('checkbox', { name: "Don't ask again" });
+  const savedToAccount = page.getByText(`Saved “${confirmDeleteLabel}” to your account.`, {
+    exact: true,
+  });
   async function chooseDelete() {
     await openActions(page);
     await page.getByRole('button', { name: 'Delete result', exact: true }).click();
@@ -1507,26 +1517,40 @@ test('the single result dialog saves to the account and settings can restore con
     await expect(remember).toBeDisabled();
     expect(deletions).toBe(0);
   } finally {
-    release.resolve();
+    preferencesRead.resolve();
   }
   await remember.check();
   await prompt.getByRole('button', { name: 'Yes, delete' }).click();
   await expect(page.locator('[data-result]')).toHaveCount(0);
-  await expect.poll(() => patches).toEqual([{ confirmDeleteResult: false }]);
+  await expect(savedToAccount).toBeVisible();
+  expect(patches).toEqual([{ confirmDeleteResult: false }]);
   await page.goto('/preferences');
   const ask = page.getByRole('checkbox', { name: confirmDeleteLabel });
   await expect(ask).toBeEnabled();
   await expect(ask).not.toBeChecked();
   await page.goto('/?q=article');
+  await waitForSearchPreferences(page);
   await chooseDelete();
   await expect(page.locator('[data-result]')).toHaveCount(0);
   expect(deletions).toBe(2);
-  await page.goto('/preferences');
-  await ask.check();
-  await expect
-    .poll(() => patches)
-    .toEqual([{ confirmDeleteResult: false }, { confirmDeleteResult: true }]);
+  preferencesRead = Promise.withResolvers<void>();
+  try {
+    await Promise.all([
+      page.waitForRequest(
+        (request) => request.method() === 'GET' && request.url().endsWith('/api/preferences'),
+      ),
+      page.goto('/preferences'),
+    ]);
+    await expect(ask).toBeDisabled();
+  } finally {
+    preferencesRead.resolve();
+  }
+  // The disabled control shows the checked default until the account choice arrives.
+  await page.getByRole('checkbox', { name: confirmDeleteLabel, checked: false }).click();
+  await expect(savedToAccount).toBeVisible();
+  expect(patches).toEqual([{ confirmDeleteResult: false }, { confirmDeleteResult: true }]);
   await page.goto('/?q=article');
+  await waitForSearchPreferences(page);
   await chooseDelete();
   await expect(prompt).toBeVisible();
   expect(deletions).toBe(2);
@@ -1633,11 +1657,13 @@ for (const confirm of [true, false]) {
         hotkeys: { delete: 'delete_result', arrowdown: 'select_next_result' },
       },
     });
-    await page.route('**/api/preferences', (route) =>
-      route.fulfill({
+    const preferencesRead = Promise.withResolvers<void>();
+    await page.route('**/api/preferences', async (route) => {
+      await preferencesRead.promise;
+      await route.fulfill({
         json: { user_id: 7, revision: '1', overrides: { confirmDeleteResult: confirm } },
-      }),
-    );
+      });
+    });
     let sendLatePage: (() => void) | undefined;
     await page.routeWebSocket('**/search', (socket) => {
       socket.onMessage((message) => {
@@ -1655,10 +1681,15 @@ for (const confirm of [true, false]) {
       requests.push(route.request().postDataJSON());
       return route.fulfill({ json: { deleted: 1 } });
     });
-    await page.goto('/?q=article');
-    await expect.poll(() => !!sendLatePage).toBe(true);
     const titles = page.locator('[data-result-link]');
-    await expect(titles).toHaveText(['Shared copy', 'My copy']);
+    try {
+      await page.goto('/?q=article');
+      await expect.poll(() => !!sendLatePage).toBe(true);
+      await expect(titles).toHaveText(['Shared copy', 'My copy']);
+    } finally {
+      preferencesRead.resolve();
+    }
+    await waitForSearchPreferences(page);
     const prompt = page.getByRole('dialog', { name: 'Delete result', exact: true });
     if (confirm) {
       const chooseDelete = async () => {
@@ -1674,6 +1705,7 @@ for (const confirm of [true, false]) {
       await chooseDelete();
       await prompt.getByRole('button', { name: 'Yes, delete', exact: true }).click();
     } else {
+      await page.getByRole('searchbox').focus();
       await page.keyboard.press('ArrowDown');
       await expect(page.locator('.result-card-active [data-result-link]')).toHaveText('My copy');
       await page.keyboard.press('Delete');

@@ -682,30 +682,37 @@ test('code previews keep large files complete without highlighting', async ({ pa
 test('code previews reject malformed payloads and keep unknown syntax readable', async ({
   page,
 }) => {
-  for (const content of [
-    '{"text":"<img src=x>"',
-    '{"text":42}',
-    '{"text":"<img src=x>","syntax":{}}',
-  ]) {
-    await page.route('**/api/preview?*', (route) =>
+  async function openCodePreview(url: string, content: string) {
+    const matchesPreview = (requestURL: URL) =>
+      requestURL.pathname === '/api/preview' && requestURL.searchParams.get('url') === url;
+    await page.route(matchesPreview, (route) =>
       route.fulfill({ json: { template: 'code', content } }),
     );
-    await page.goto(previewPath());
-    await expect(page.getByRole('alert')).toContainText('Could not load this preview.');
-    await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
-    await expect(page.locator('.preview-content img')).toHaveCount(0);
+    await Promise.all([
+      page.waitForResponse((response) => matchesPreview(new URL(response.url()))),
+      page.goto(previewPath(url)),
+    ]);
   }
-  await page.route('**/api/preview?*', (route) =>
-    route.fulfill({
-      json: {
-        template: 'code',
-        content: JSON.stringify({ text: '<img src=x>\n', syntax: '../../unknown' }),
-      },
-    }),
+
+  for (const [path, content] of [
+    ['invalid-json', '{"text":"<img src=x>"'],
+    ['invalid-text', '{"text":42}'],
+    ['invalid-syntax', '{"text":"<img src=x>","syntax":{}}'],
+  ]) {
+    await test.step(path, async () => {
+      await openCodePreview(`https://example.com/${path}`, content);
+      await expect(page.getByRole('alert')).toContainText('Could not load this preview.');
+      await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+      await expect(page.locator('.preview-content img')).toHaveCount(0);
+    });
+  }
+  const source = '<img src=x>\n';
+  await openCodePreview(
+    'https://example.com/unknown-syntax',
+    JSON.stringify({ text: source, syntax: '../../unknown' }),
   );
-  await page.goto(previewPath());
   const code = page.getByRole('region', { name: 'Code preview' });
-  await expect(code.locator('pre code')).toHaveJSProperty('textContent', '<img src=x>\n');
+  await expect(code.locator('pre code')).toHaveJSProperty('textContent', source);
   await expect(code.locator('img, .code-token')).toHaveCount(0);
 });
 

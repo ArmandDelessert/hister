@@ -22,8 +22,9 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: 'npm run dev -- --host 127.0.0.1 --port 4174 --strictPort',
+    // Vite can reload open tabs when the dev server first discovers lazy dependencies.
+    command:
+      'npm run build -- --mode browser-test && npm run preview -- --mode browser-test --host 127.0.0.1 --port 4174 --strictPort',
     url: 'http://127.0.0.1:4174',
-    reuseExistingServer: !process.env.CI,
   },
 });

@@ -4,19 +4,27 @@ import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 
 const dev = process.env.NODE_ENV === 'development';
+const browserTestMode = 'browser-test';
+const browserTestOutput = '.svelte-kit/browser-test';
 
 export default defineConfig(({ mode }) => ({
   plugins: [
     tailwindcss(),
     sveltekit({
+      outDir: mode === browserTestMode ? browserTestOutput : undefined,
       paths: {
-        base: dev ? '' : '/magic-string-that-we-replace-runtime-in-the-app',
+        base:
+          dev || mode === browserTestMode ? '' : '/magic-string-that-we-replace-runtime-in-the-app',
       },
-      adapter: adapter({ pages: 'build', assets: 'build', fallback: 'index.html' }),
+      adapter: adapter({
+        pages: mode === browserTestMode ? `${browserTestOutput}/static` : 'build',
+        fallback: 'index.html',
+      }),
     }),
   ],
   build: {
-    minify: mode !== 'development',
+    // Keep tokenizer names available to the controlled stall browser test.
+    minify: mode !== 'development' && mode !== browserTestMode,
     cssMinify: mode !== 'development',
     rolldownOptions: {
       checks: { pluginTimings: false },

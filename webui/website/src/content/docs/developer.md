@@ -352,8 +352,8 @@ browser before the first run:
 npm exec -w @nogon/app -- playwright install --with-deps chromium
 ```
 
-Playwright starts the app development server and the tests mock the HTTP API and
-search WebSocket, so these tests do not require a running Go server. Set
+Playwright builds the app once per run and serves the compiled client through
+Vite preview. The tests mock the HTTP API and search WebSocket. Set
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to use an existing Chromium installation.
 
 Pull requests run app browser tests and extension tests in separate jobs when

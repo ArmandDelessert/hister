@@ -1,9 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import type { Manifest } from 'vite';
 
 import { mockAPI, original, preview, previewPath } from './fixtures';
 
 const previewGIF = 'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+
+async function shikiModuleRoute(module: string): Promise<string> {
+  const manifestPath = new URL(
+    '../../.svelte-kit/browser-test/output/client/.vite/manifest.json',
+    import.meta.url,
+  );
+  const manifest: Manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  const chunk = Object.entries(manifest).find(([input]) =>
+    input.endsWith(`/shiki/dist/${module}.mjs`),
+  )?.[1];
+  if (!chunk) throw new Error(`Missing browser build chunk for Shiki module ${module}`);
+  return `**/${chunk.file}`;
+}
 
 test.beforeEach(async ({ page }) => {
   await mockAPI(page);
@@ -679,6 +694,12 @@ test('code previews keep large files complete without highlighting', async ({ pa
   }
 });
 
+test('direct previews load the built app shell', async ({ request }) => {
+  const response = await request.get(previewPath());
+  await expect(response).toBeOK();
+  expect(await response.text()).toContain('/_app/immutable/entry/');
+});
+
 test('code previews reject malformed payloads and keep unknown syntax readable', async ({
   page,
 }) => {
@@ -726,7 +747,7 @@ test('code previews stay readable when the highlighter cannot load', async ({ pa
       },
     }),
   );
-  await page.route(/shiki.*(?:core|engine|langs)/, (route) => route.abort());
+  await page.route(await shikiModuleRoute('core'), (route) => route.abort());
   await page.goto(previewPath());
   const region = page.getByRole('region', { name: 'Code preview' });
   await expect(region.getByRole('status')).toContainText('Highlighting unavailable.');
@@ -741,7 +762,7 @@ test('code previews ignore a delayed language load after selecting plain text', 
   const source = 'const answer = 42;\n';
   const release = Promise.withResolvers<void>();
   const loading = Promise.withResolvers<string>();
-  await page.route(/shiki.*langs.*javascript/, async (route) => {
+  await page.route(await shikiModuleRoute('langs/javascript'), async (route) => {
     loading.resolve(route.request().url());
     await release.promise;
     await route.continue();

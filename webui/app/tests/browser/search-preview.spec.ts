@@ -308,19 +308,54 @@ test('code previews highlight known syntax and preserve source text safely', asy
   await expect(code.getByRole('combobox', { name: 'Code language' })).toHaveValue('auto');
   await expect(code.locator('pre code')).toHaveJSProperty('textContent', source);
   await expect(code.locator('script, img')).toHaveCount(0);
+  const tokens = code.locator('.code-token');
   await expect(async () => {
-    const colors = await code
-      .locator('pre code span')
-      .evaluateAll((tokens) => [...new Set(tokens.map((token) => getComputedStyle(token).color))]);
+    const colors = await tokens.evaluateAll((elements) => [
+      ...new Set(elements.map((element) => getComputedStyle(element).color)),
+    ]);
     expect(colors.length).toBeGreaterThan(1);
   }).toPass();
-  const keyword = code.locator('pre code span').filter({ hasText: /^const$/ });
+  const firstToken = tokens.first();
   await page.evaluate(() => document.documentElement.classList.remove('dark'));
-  const lightColor = await keyword.evaluate((element) => getComputedStyle(element).color);
+  const lightColor = await firstToken.evaluate((element) => getComputedStyle(element).color);
   await page.evaluate(() => document.documentElement.classList.add('dark'));
-  await expect(keyword).not.toHaveCSS('color', lightColor);
+  await expect(firstToken).not.toHaveCSS('color', lightColor);
   await expect(code.locator('pre code')).toHaveJSProperty('textContent', source);
   await page.screenshot({ path: test.info().outputPath('code-preview.png') });
+});
+
+test('code previews highlight the first line after a short tokenizer stall', async ({ page }) => {
+  await page.addInitScript(() => {
+    const now = Date.now;
+    let tokenizerStarted = false;
+    Date.now = () => {
+      // Simulate a pause between TextMate's start time and first deadline check.
+      if (new Error().stack?.includes('_tokenizeString')) {
+        if (tokenizerStarted) {
+          performance.mark('tokenizer-stall');
+          Date.now = () => now() + 100;
+          return Date.now();
+        }
+        tokenizerStarted = true;
+      }
+      return now();
+    };
+  });
+  const source = 'const answer = 42;\n';
+  await page.route('**/api/preview?*', (route) =>
+    route.fulfill({
+      json: {
+        template: 'code',
+        content: JSON.stringify({ text: source, syntax: 'javascript' }),
+      },
+    }),
+  );
+
+  await page.goto(previewPath('file:///notes/source.js'));
+  const code = page.getByRole('region', { name: 'Code preview' });
+  await expect(code.locator('.code-token').filter({ hasText: /^const$/ })).toBeVisible();
+  expect(await page.evaluate(() => performance.getEntriesByName('tokenizer-stall').length)).toBe(1);
+  await expect(code.locator('pre code')).toHaveJSProperty('textContent', source);
 });
 
 test('code preview controls stay compact and accessible while scrolling', async ({
@@ -2319,9 +2354,13 @@ test('a delayed preview failure does not replace a newly selected document', asy
     window.dispatchEvent(new PopStateEvent('popstate'));
   }, previewPath('https://example.com/another-article'));
   await expect(page.getByText('Saved article content', { exact: true })).toBeVisible();
-  const stalePreview = page.waitForEvent('requestfinished', (request) => {
-    const url = new URL(request.url());
-    return url.pathname === '/api/preview' && url.searchParams.get('url') === original;
+  const stalePreview = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      url.pathname === '/api/preview' &&
+      url.searchParams.get('url') === original &&
+      response.status() === 500
+    );
   });
   finish();
   await stalePreview;

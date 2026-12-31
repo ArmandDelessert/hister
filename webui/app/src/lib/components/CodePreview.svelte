@@ -93,7 +93,8 @@
     return engine.codeToTokens(text.replace(/\r\n|\r/g, '\n'), {
       lang: syntax.id,
       themes: { light: 'github-light', dark: 'github-dark' },
-      tokenizeTimeLimit: 50,
+      // Allow cold grammar compilation on slower clients within Shiki's default line budget.
+      tokenizeTimeLimit: 500,
     }).tokens;
   }
 </script>

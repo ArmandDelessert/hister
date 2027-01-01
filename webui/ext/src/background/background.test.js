@@ -589,6 +589,15 @@ test('manual PDF detection works without session storage and tab close clears st
   assert.equal(reused.pdfDocuments.length, 0);
 });
 
+test('manual indexing from Firefox Reader View shows helpful error', async () => {
+  const originalURL = 'https://example.com/article?tracking=true#section';
+  const readerURL = `about:reader?url=${encodeURIComponent(originalURL)}`;
+  const b = browser({ sourceURL: readerURL, contentScript: false });
+  const result = await b.indexCurrent();
+  assert.equal(result.error, 'Please exit Firefox Reader View to index this page');
+  assert.equal(b.pageMessages.length, 0);
+});
+
 test('public submissions send Nogon and legacy headers for both server versions', async () => {
   for (const submitPublicDocuments of [false, true]) {
     let checks = 0;

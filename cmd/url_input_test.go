@@ -23,6 +23,7 @@ func TestIndexFlagCompatibility(t *testing.T) {
 		{"max-depth", "int", "0", ""},
 		{"max-links", "int", "0", ""},
 		{"allowed-domain", "stringArray", "[]", ""},
+		{"exclude-cidr", "stringArray", "[]", ""},
 		{"exclude-domain", "stringArray", "[]", ""},
 		{"allowed-pattern", "stringArray", "[]", ""},
 		{"exclude-pattern", "stringArray", "[]", ""},

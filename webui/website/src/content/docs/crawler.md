@@ -227,8 +227,13 @@ Traversal flags apply when a persistent job is created and are then stored with 
 | `--max-links N`            | Stop after allowing `N` pages. Zero means unlimited.                                 |
 | `--allowed-domain DOMAIN`  | Allow this domain and its subdomains. Repeatable. An empty list allows every domain. |
 | `--exclude-domain DOMAIN`  | Skip this domain and its subdomains. Repeatable.                                     |
+| `--exclude-cidr PREFIX`    | Skip queued URLs with an address in this IPv4 or IPv6 range. Repeatable.             |
 | `--allowed-pattern REGEXP` | Fetch URLs matching at least one allowed regular expression. Repeatable.             |
 | `--exclude-pattern REGEXP` | Skip URLs matching any excluded regular expression. Repeatable.                      |
+
+CIDR exclusions apply to IP literals directly. For queued URLs with hostnames, the crawler uses
+the crawler host’s resolver and skips the URL if any address matches an excluded prefix.
+Redirects followed internally by a backend are outside the scope of this check.
 
 Domain and pattern checks apply to the starting URL too. Make sure an allowed pattern includes the
 seed URL.

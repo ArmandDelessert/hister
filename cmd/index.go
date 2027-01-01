@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,9 +69,9 @@ var indexCmd = &cobra.Command{
 		}
 
 		if input != "" {
-			validatorRules := &crawler.ValidatorRules{NoDepth: true}
-			if recursive {
-				validatorRules = crawlValidatorRules(cmd)
+			validatorRules, err := crawlValidatorRules(cmd, recursive)
+			if err != nil {
+				return err
 			}
 			return runURLInputJob(cmd, indexInputJobName(input), args, validatorRules, robotsCache, report)
 		}
@@ -104,7 +105,10 @@ var indexCmd = &cobra.Command{
 				}
 				startURL = args[0]
 
-				validatorRules = crawlValidatorRules(cmd)
+				validatorRules, err = crawlValidatorRules(cmd, true)
+				if err != nil {
+					return err
+				}
 
 				rulesJSON, err := crawler.MarshalValidatorRules(validatorRules)
 				if err != nil {
@@ -328,7 +332,19 @@ func parseURLInput(contents string) []string {
 	return urls
 }
 
-func crawlValidatorRules(cmd *cobra.Command) *crawler.ValidatorRules {
+func crawlValidatorRules(cmd *cobra.Command, recursive bool) (*crawler.ValidatorRules, error) {
+	values, _ := cmd.Flags().GetStringArray("exclude-cidr")
+	var prefixes []netip.Prefix
+	for _, value := range values {
+		prefix, err := netip.ParsePrefix(value)
+		if err != nil {
+			return nil, fmt.Errorf("invalid --exclude-cidr %q: %w", value, err)
+		}
+		prefixes = append(prefixes, prefix)
+	}
+	if !recursive {
+		return &crawler.ValidatorRules{NoDepth: true, ExcludeCIDRs: prefixes}, nil
+	}
 	maxDepth, _ := cmd.Flags().GetInt("max-depth")
 	maxLinks, _ := cmd.Flags().GetInt("max-links")
 	allowedDomains, _ := cmd.Flags().GetStringArray("allowed-domain")
@@ -340,9 +356,10 @@ func crawlValidatorRules(cmd *cobra.Command) *crawler.ValidatorRules {
 		MaxLinks:        maxLinks,
 		AllowedDomains:  allowedDomains,
 		ExcludeDomains:  excludeDomains,
+		ExcludeCIDRs:    prefixes,
 		AllowedPatterns: allowedPatterns,
 		ExcludePatterns: excludePatterns,
-	}
+	}, nil
 }
 
 func runPersistentIndexJob(
@@ -395,6 +412,7 @@ func addIndexFlags(cmd *cobra.Command) {
 	cmd.Flags().Int("max-depth", 0, "Maximum crawl depth (0 = unlimited)")
 	cmd.Flags().Int("max-links", 0, "Maximum number of pages to visit (0 = unlimited)")
 	cmd.Flags().StringArray("allowed-domain", nil, "Domain to allow during crawl (repeatable; empty = all)")
+	cmd.Flags().StringArray("exclude-cidr", nil, "IPv4 or IPv6 prefix to exclude during crawl (repeatable)")
 	cmd.Flags().StringArray("exclude-domain", nil, "Domain to exclude during crawl (repeatable)")
 	cmd.Flags().StringArray("allowed-pattern", nil, "Regexp pattern URLs must match to be followed (repeatable; empty = all)")
 	cmd.Flags().StringArray("exclude-pattern", nil, "Regexp pattern; matching URLs are skipped (repeatable)")

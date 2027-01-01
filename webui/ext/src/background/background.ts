@@ -688,7 +688,7 @@ async function indexCurrentTab(): Promise<IndexingResult> {
 
   // Match the current URL, not just the tab: PDF downloads do not replace its
   // displayed page. Session storage preserves detection across worker restarts.
-  let url = normalizeNavigationURL(tab.url ?? '');
+  const url = normalizeNavigationURL(tab.url ?? '');
 
   // Handle Firefox Reader View: about:reader?url=<original-url>
   // The content script doesn't run on about:reader pages, so we can't index

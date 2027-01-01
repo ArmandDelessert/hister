@@ -186,6 +186,7 @@ for (const surface of ['code preview', 'My preferences'] as const) {
     await expect(numbers).toHaveAccessibleDescription(/Could not save/);
     await expect(wrap).not.toHaveAccessibleDescription(/Could not save/);
     await options.getByRole('button', { name: /Retry save/ }).click();
+    await expect(page.getByText('Saved “Show line numbers” to your account.')).toBeVisible();
     await expect(options.getByRole('alert')).toHaveCount(0);
     await expect(numbers).toBeEnabled();
     await page.reload();

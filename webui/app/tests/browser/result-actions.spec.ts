@@ -591,14 +591,19 @@ test('suggestions work for the current tab when browser storage is blocked', asy
 
 test('suggestions still change when the browser rejects a storage write', async ({ page }) => {
   await mockAPI(page, { config: { showSuggestions: true } });
+  await page.addInitScript((preferenceKey) => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === preferenceKey) throw new DOMException('Storage is full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    };
+  }, preferenceFields.showSuggestions.browserKey);
   await page.goto('/?q=sve');
   await page.getByRole('button', { name: 'Actions', exact: true }).click();
-  await page.evaluate(() => {
-    Storage.prototype.setItem = () => {
-      throw new DOMException('Storage is full', 'QuotaExceededError');
-    };
-  });
-  await page.getByRole('checkbox', { name: 'Show suggestions' }).uncheck();
+  const suggestions = page.getByRole('checkbox', { name: 'Show suggestions' });
+  await expect(suggestions).toBeEnabled();
+  await expect(suggestions).toBeChecked();
+  await suggestions.uncheck();
   await expect(page.getByRole('searchbox')).toHaveAttribute('aria-autocomplete', 'none');
   await expect(
     page.getByText('Browser storage is unavailable. Changes apply to this tab.'),

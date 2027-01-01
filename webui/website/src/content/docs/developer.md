@@ -356,6 +356,12 @@ Playwright builds the app once per run and serves the compiled client through
 Vite preview. The tests mock the HTTP API and search WebSocket. Set
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to use an existing Chromium installation.
 
+Use Playwright locator assertions to wait for the UI state a test needs. Before
+changing a setting, assert that the control is enabled and displays the loaded
+value. Before reloading after a save, wait for the app to confirm it. To test a
+loading state, hold the mock response until the test observes that state, then
+release it and assert that the content appears.
+
 Pull requests run app browser tests and extension tests in separate jobs when
 their workspace, shared components, root npm dependencies, or the test workflow
 changes. CI rejects focused browser tests such as `test.only` and runs one browser

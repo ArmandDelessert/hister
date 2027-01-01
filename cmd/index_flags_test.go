@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -212,6 +213,7 @@ func TestIndexRecursiveInputFlags(t *testing.T) {
 				"-r", "--max-depth=2", "--max-links=10", "--label=recursive", "--no-robots",
 				"--allowed-domain=example.com", "--allowed-domain=example.org",
 				"--exclude-domain=private.example.com", "--exclude-domain=private.example.org",
+				"--exclude-cidr=192.0.2.0/24", "--exclude-cidr=2001:db8::/32",
 				"--allowed-pattern=/docs/", "--allowed-pattern=/news/",
 				"--exclude-pattern=/login", "--exclude-pattern=/logout",
 			}
@@ -242,6 +244,7 @@ func TestIndexRecursiveInputFlags(t *testing.T) {
 			}
 			want := &crawler.ValidatorRules{
 				MaxDepth: 2, MaxLinks: 10,
+				ExcludeCIDRs:    []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("2001:db8::/32")},
 				AllowedDomains:  []string{"example.com", "example.org"},
 				ExcludeDomains:  []string{"private.example.com", "private.example.org"},
 				AllowedPatterns: []string{"/docs/", "/news/"},
@@ -251,5 +254,23 @@ func TestIndexRecursiveInputFlags(t *testing.T) {
 				t.Errorf("persisted rules = %#v, want %#v", rules, want)
 			}
 		})
+	}
+}
+
+func TestIndexRejectsInvalidCIDRBeforeJobCreation(t *testing.T) {
+	oldCfg, oldDB, oldUserAgent := cfg, model.DB, UserAgent
+	t.Cleanup(func() { cfg, model.DB, UserAgent = oldCfg, oldDB, oldUserAgent })
+	cfg = testutil.InitModel(t)
+	cmd := newIndexTestCommand()
+	cmd.SetContext(t.Context())
+	cmd.SetIn(strings.NewReader("https://example.org/\n"))
+	if err := cmd.ParseFlags([]string{"--input=-", "--exclude-cidr=invalid-prefix"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.RunE(cmd, nil); err == nil || !strings.Contains(err.Error(), "invalid-prefix") {
+		t.Fatalf("expected invalid prefix in error, got %v", err)
+	}
+	if job, err := model.GetCrawlJob("stdin"); err != nil || job != nil {
+		t.Fatalf("unexpected crawl job %v, error %v", job, err)
 	}
 }

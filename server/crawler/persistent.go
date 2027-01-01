@@ -100,7 +100,7 @@ func (c *PersistentCrawler) persistentBFS(ctx context.Context, startURL string, 
 			continue
 		}
 
-		switch v.Validate(parsedURL, cur.Depth) {
+		switch v.validate(ctx, parsedURL, cur.Depth) {
 		case URLStop:
 			// Put the URL back so a resumed job can pick it up with higher limits.
 			if err := model.UpdateCrawlURLStatus(cur.ID, model.CrawlURLPending, ""); err != nil {

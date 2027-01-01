@@ -3,8 +3,11 @@
 package crawler
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -38,6 +41,8 @@ type ValidatorRules struct {
 	AllowedDomains []string
 	// ExcludeDomains lists hostnames (and their subdomains) to skip.
 	ExcludeDomains []string
+	// ExcludeCIDRs lists IP prefixes to skip for queued URLs.
+	ExcludeCIDRs []netip.Prefix `json:",omitempty"`
 	// AllowedPatterns lists regexp patterns; only URLs matching at least
 	// one are followed. Empty means allow all URLs.
 	AllowedPatterns []string
@@ -54,13 +59,14 @@ type Validator struct {
 	rules           *ValidatorRules
 	mu              sync.Mutex
 	visited         int
+	lookupNetIP     func(context.Context, string, string) ([]netip.Addr, error)
 	allowedPatterns []*regexp.Regexp
 	excludePatterns []*regexp.Regexp
 }
 
 // NewValidator compiles the regexp patterns in rules and returns a Validator.
 func NewValidator(rules *ValidatorRules) (*Validator, error) {
-	v := &Validator{rules: rules}
+	v := &Validator{rules: rules, lookupNetIP: net.DefaultResolver.LookupNetIP}
 	for _, p := range rules.AllowedPatterns {
 		re, err := regexp.Compile(p)
 		if err != nil {
@@ -95,10 +101,14 @@ func (v *Validator) SetVisited(n int) {
 // When URLAllow is returned the internal visited counter is incremented,
 // so the same Validator instance tracks how many pages have been allowed.
 func (v *Validator) Validate(u *url.URL, depth int) URLStatus {
-	v.mu.Lock()
-	defer v.mu.Unlock()
+	return v.validate(context.Background(), u, depth)
+}
 
-	if v.rules.MaxLinks > 0 && v.visited >= v.rules.MaxLinks {
+func (v *Validator) validate(ctx context.Context, u *url.URL, depth int) URLStatus {
+	v.mu.Lock()
+	full := v.rules.MaxLinks > 0 && v.visited >= v.rules.MaxLinks
+	v.mu.Unlock()
+	if full {
 		return URLStop
 	}
 
@@ -148,8 +158,35 @@ func (v *Validator) Validate(u *url.URL, depth int) URLStatus {
 		}
 	}
 
+	if len(v.rules.ExcludeCIDRs) > 0 && v.excludedHost(ctx, host) {
+		return URLSkip
+	}
+
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.rules.MaxLinks > 0 && v.visited >= v.rules.MaxLinks {
+		return URLStop
+	}
 	v.visited++
 	return URLAllow
+}
+
+func (v *Validator) excludedHost(ctx context.Context, host string) bool {
+	var addrs []netip.Addr
+	if addr, err := netip.ParseAddr(host); err == nil {
+		addrs = []netip.Addr{addr}
+	} else {
+		addrs, _ = v.lookupNetIP(ctx, "ip", host)
+	}
+	for _, addr := range addrs {
+		addr = addr.WithZone("")
+		for _, prefix := range v.rules.ExcludeCIDRs {
+			if prefix.Contains(addr) || prefix.Contains(addr.Unmap()) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // MarshalValidatorRules serializes rules to a JSON string for storage.

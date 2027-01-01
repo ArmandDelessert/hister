@@ -171,7 +171,7 @@ func (c *baseCrawler) bfsCrawl(ctx context.Context, startURL string, v *Validato
 			continue
 		}
 
-		switch v.Validate(parsedURL, cur.depth) {
+		switch v.validate(ctx, parsedURL, cur.depth) {
 		case URLStop:
 			return
 		case URLSkip:
